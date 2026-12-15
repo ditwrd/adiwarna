@@ -11,8 +11,12 @@ run = "bun install"
 run = "bun run dev"
 
 [tasks.check]
-description = "Typecheck + lint"
-run = "bunx svelte-check --tsconfig ./tsconfig.json && bunx oxlint"
+description = "Typecheck + oxlint"
+run = "bun run check"
+
+[tasks.lint]
+description = "Lint with oxlint (no Prettier)"
+run = "bun run lint"
 
 [tasks.test]
 run = "bun run test"
@@ -20,8 +24,11 @@ run = "bun run test"
 [tasks.build]
 run = "bun run build"
 
+[tasks.audit]
+run = "bun run audit"
+
 [tasks.ci]
-run = "mise run check && mise run test && mise run build"
+run = "mise run audit && mise run check && mise run test && mise run build"
 
 [tasks.deploy]
 run = "mise run build && wrangler deploy"

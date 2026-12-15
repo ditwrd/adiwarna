@@ -6,3 +6,4 @@ bun.lock
 tests/fixtures/
 playwright-report/
 test-results/
+tools/oxlint/anti-slop/

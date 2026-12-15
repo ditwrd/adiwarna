@@ -83,19 +83,23 @@ Development and verification commands:
 
 ```sh
 mise run dev        # Vite dev server
-mise run check      # svelte-check + oxlint
+mise run check      # svelte-check + oxlint (typecheck/lint)
+mise run lint       # oxlint only (includes vendored anti-slop rules)
 mise run test       # Vitest unit tests
 mise run build      # production build into dist/
-mise run ci         # check + unit + build
+mise run audit      # bun audit --audit-level=high
+mise run ci         # audit + check + unit + build
 bun run test:e2e    # Playwright E2E against a production preview server
-bun run format      # Prettier write
+bun run format      # Prettier formatting only (not lint)
 bun run format:check
 ```
+
+Linting is Oxlint only; Prettier is used for formatting, never as a linter. The Oxlint config enables strict categories plus the vendored anti-slop rules from `dmmulroy/anti-slop` (provenance in `tools/oxlint/anti-slop/UPSTREAM.md`).
 
 For Playwright E2E locally, install Chromium once if it is not already present:
 
 ```sh
-bunx playwright install --with-deps chromium
+bun run e2e:install
 ```
 
 The E2E config starts `bun run build && bun run preview -- --host 127.0.0.1` on `http://127.0.0.1:4173` and drives Chromium with a fake camera device.
@@ -161,24 +165,36 @@ Other templates use normalized coordinates and optional aspect variants. Changin
    - The offline/PWA spec verifies built artifacts, manifest icons, precache completeness, no automatic `skipWaiting`/`clientsClaim`, bundled template ids, network guard, offline reload + capture, and no auto-reload/update banner on fresh load.
    - The headers spec serves `dist/` with parsed `public/_headers` rules and checks CSP, Permissions-Policy, HSTS, framing/opener/resource policies, `no-cache` for `/`/`/index.html`/`/sw.js`, and immutable caching for `/assets/*`.
    - **What the fake camera cannot cover**: real hardware capture quality, actual device resolution, torch/flash hardware, native zoom/focus/exposure behavior, lens switching, orientation changes on devices, iOS permission prompts and standalone storage isolation, platform share sheets, real Web Share support, or installed-PWA behavior on Android/iOS. Those require the manual device checklist below.
-3. **Static checks**: `mise run check` (`svelte-check` + `oxlint`) and a production `mise run build`.
+3. **Static checks**: `mise run check` runs `svelte-check` and `oxlint --deny-warnings`; `mise run audit` runs `bun audit --audit-level=high`; `mise run build` produces the production bundle. Oxlint is the only linter (Prettier handles formatting only).
 
 ## Deployment
 
 Adiwarna deploys as static files to **Cloudflare Workers Static Assets** with no Worker script. `wrangler.jsonc` contains only `assets.directory` (`./dist`) and `not_found_handling: "single-page-application"`; there is no `main`, server code, or binding.
 
-- **CI**: `.github/workflows/ci.yml` runs on pull requests and pushes to `main`: checkout, mise, install, check, unit tests, build, install Chromium, and E2E.
-- **Deploy**: `.github/workflows/deploy.yml` runs on pushes to `main` after its verify job, builds `dist/`, and deploys with `cloudflare/wrangler-action@v4.1.3` using `wranglerVersion: "4.173.1"`.
+- **CI**: `.github/workflows/ci.yml` runs on pull requests and pushes to `main` with deny-by-default permissions and a single `contents: read` job: pinned-SHA checkout with `persist-credentials: false`, pinned mise `2026.12.8` with cache disabled, `bun install --frozen-lockfile --ignore-scripts`, `bun audit --audit-level=high`, check, unit tests, build, Chromium install, and E2E. Job timeout and concurrency limits bound untrusted PR work.
+- **Deploy**: `.github/workflows/deploy.yml` runs on pushes to `main` after its verify job runs the same gates; the `deploy` job is attached to the protected `production` environment, rebuilds `dist/`, and deploys with pinned-SHA `cloudflare/wrangler-action` (`v4.1.3`, `wranglerVersion: "4.173.1"`, `WRANGLER_SEND_METRICS=false`).
+- **Dependency updates**: `.github/dependabot.yml` opens grouped weekly updates for Bun dependencies and GitHub Actions.
 
-Repository secrets are created by the repository owner (never committed). Use `gh secret set` with its interactive prompt or stdin so values do not land in shell history:
+Repository secrets are created by the repository owner (never committed). Prefer environment-scoped secrets on the `production` environment; use `gh secret set` with its interactive prompt or stdin so values do not land in shell history:
 
 ```sh
-gh secret set CLOUDFLARE_API_TOKEN   # paste the token at the prompt / stdin
-gh secret set CLOUDFLARE_ACCOUNT_ID
-gh secret list
+gh secret set CLOUDFLARE_API_TOKEN --env production   # paste the token at the prompt / stdin
+gh secret set CLOUDFLARE_ACCOUNT_ID --env production
+gh secret list --env production
 ```
 
-The Cloudflare API token needs permission to deploy Workers Static Assets (start with "Workers Scripts: Edit" plus account read; exact minimal labels were not independently verified — adjust if deploy returns auth errors). The account ID is required by the action.
+Repository-level secrets also work, but environment scope keeps them out of other jobs. The Cloudflare API token needs permission to deploy Workers Static Assets (start with "Workers Scripts: Edit" plus account read; exact minimal labels were not independently verified — adjust if deploy returns auth errors). The account ID is required by the action.
+
+### Public repository hardening checklist
+
+These repository settings cannot be committed as files; enable them in GitHub after creating the repository:
+
+- **Branch protection on `main`**: require pull requests and the CI `Verify` status check, block force pushes and deletions, and restrict who can push.
+- **`production` environment**: require reviewer approval, restrict deployment branches to `main`, and store the Cloudflare secrets there.
+- **Actions policy**: set the default `GITHUB_TOKEN` to read-only and disable "Allow GitHub Actions to create and approve pull requests". If restricting allowed actions, allow at least `actions/checkout`, `jdx/mise-action`, and `cloudflare/wrangler-action` — all workflows reference them by full commit SHA.
+- **Fork PR approvals**: require approval for outside collaborators/all PR authors before workflows run on fork PRs. Pull request jobs receive no repository secrets.
+- **Security features**: enable Dependabot alerts and security updates, secret scanning with push protection, and private vulnerability reporting (see `SECURITY.md`).
+- **Workflow invariants**: no `pull_request_target`, no secrets in PR jobs, SHA-pinned third-party actions, per-job least-privilege permissions, no persisted checkout credentials, frozen lockfile with `--ignore-scripts`, dependency audit in CI, and job timeouts/concurrency.
 
 Notes:
 
