@@ -1,0 +1,8 @@
+node_modules/
+dist/
+research/
+prompt.md
+bun.lock
+tests/fixtures/
+playwright-report/
+test-results/

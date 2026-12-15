@@ -1,0 +1,27 @@
+[tools]
+node = "26.15.0"
+bun = "1.4.5"
+"npm:wrangler" = "4.173.1"
+gh = "2.107.0"
+
+[tasks.setup]
+run = "bun install"
+
+[tasks.dev]
+run = "bun run dev"
+
+[tasks.check]
+description = "Typecheck + lint"
+run = "bunx svelte-check --tsconfig ./tsconfig.json && bunx oxlint"
+
+[tasks.test]
+run = "bun run test"
+
+[tasks.build]
+run = "bun run build"
+
+[tasks.ci]
+run = "mise run check && mise run test && mise run build"
+
+[tasks.deploy]
+run = "mise run build && wrangler deploy"

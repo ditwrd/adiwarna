@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://adiwarna.invalid/schemas/overlay-template.schema.json",
+  "title": "OverlayTemplate",
+  "description": "Composition overlay template record shared by live overlays, thumbnails, and exports.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "category",
+    "aspect",
+    "description",
+    "tip",
+    "layers",
+    "spots"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "name": { "type": "string", "minLength": 1 },
+    "category": { "enum": ["classic", "modern", "fun"] },
+    "aspect": {
+      "enum": ["any", "1:1", "4:5", "3:4", "9:16", "4:3", "3:2", "16:9"]
+    },
+    "description": { "type": "string", "minLength": 1 },
+    "tip": { "type": "string", "minLength": 1, "maxLength": 280 },
+    "difficulty": { "type": "string" },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "layers": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/layer" }
+    },
+    "spots": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/spot" }
+    },
+    "aspectVariants": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/aspectName" },
+      "additionalProperties": { "$ref": "#/$defs/aspectVariant" }
+    }
+  },
+  "$defs": {
+    "aspectName": {
+      "enum": ["1:1", "4:5", "3:4", "9:16", "4:3", "3:2", "16:9"]
+    },
+    "unit": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "point": {
+      "type": "array",
+      "prefixItems": [{ "$ref": "#/$defs/unit" }, { "$ref": "#/$defs/unit" }],
+      "items": false
+    },
+    "layerRole": {
+      "enum": ["guide", "safe", "keep-empty", "dim", "subject"]
+    },
+    "layerStyle": {
+      "type": "object",
+      "properties": {
+        "stroke": { "type": "string" },
+        "strokeWidth": { "type": "number", "exclusiveMinimum": 0 },
+        "strokeOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "dash": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0 }
+        },
+        "fill": { "type": "string" },
+        "fillOpacity": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "baseLayer": {
+      "type": "object",
+      "required": ["type", "role"],
+      "properties": {
+        "type": { "type": "string" },
+        "role": { "$ref": "#/$defs/layerRole" },
+        "style": { "$ref": "#/$defs/layerStyle" },
+        "label": { "type": "string" }
+      }
+    },
+    "lineLayer": {
+      "allOf": [
+        { "$ref": "#/$defs/baseLayer" },
+        {
+          "type": "object",
+          "required": ["type", "x1", "y1", "x2", "y2"],
+          "properties": {
+            "type": { "const": "line" },
+            "x1": { "$ref": "#/$defs/unit" },
+            "y1": { "$ref": "#/$defs/unit" },
+            "x2": { "$ref": "#/$defs/unit" },
+            "y2": { "$ref": "#/$defs/unit" }
+          }
+        }
+      ]
+    },
+    "polylineLayer": {
+      "allOf": [
+        { "$ref": "#/$defs/baseLayer" },
+        {
+          "type": "object",
+          "required": ["type", "points"],
+          "properties": {
+            "type": { "const": "polyline" },
+            "points": {
+              "type": "array",
+              "minItems": 2,
+              "items": { "$ref": "#/$defs/point" }
+            },
+            "closed": { "type": "boolean" }
+          }
+        }
+      ]
+    },
+    "rectLayer": {
+      "allOf": [
+        { "$ref": "#/$defs/baseLayer" },
+        {
+          "type": "object",
+          "required": ["type", "x", "y", "w", "h"],
+          "properties": {
+            "type": { "const": "rect" },
+            "x": { "$ref": "#/$defs/unit" },
+            "y": { "$ref": "#/$defs/unit" },
+            "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+            "radius": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
+      ]
+    },
+    "circleLayer": {
+      "allOf": [
+        { "$ref": "#/$defs/baseLayer" },
+        {
+          "type": "object",
+          "required": ["type", "cx", "cy", "r"],
+          "properties": {
+            "type": { "const": "circle" },
+            "cx": { "$ref": "#/$defs/unit" },
+            "cy": { "$ref": "#/$defs/unit" },
+            "r": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
+      ]
+    },
+    "pathLayer": {
+      "allOf": [
+        { "$ref": "#/$defs/baseLayer" },
+        {
+          "type": "object",
+          "required": ["type", "d"],
+          "properties": {
+            "type": { "const": "path" },
+            "d": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[0-9eE+\\-.,\\sMmLlHhVvCcSsQqTtAaZz]+$"
+            }
+          }
+        }
+      ]
+    },
+    "layer": {
+      "oneOf": [
+        { "$ref": "#/$defs/lineLayer" },
+        { "$ref": "#/$defs/polylineLayer" },
+        { "$ref": "#/$defs/rectLayer" },
+        { "$ref": "#/$defs/circleLayer" },
+        { "$ref": "#/$defs/pathLayer" }
+      ]
+    },
+    "spotKind": {
+      "enum": ["subject", "detail", "avoid", "ui-safe"]
+    },
+    "spot": {
+      "type": "object",
+      "required": ["x", "y", "kind"],
+      "properties": {
+        "x": { "$ref": "#/$defs/unit" },
+        "y": { "$ref": "#/$defs/unit" },
+        "r": { "type": "number", "exclusiveMinimum": 0 },
+        "label": { "type": "string" },
+        "kind": { "$ref": "#/$defs/spotKind" },
+        "emphasis": { "type": "boolean" }
+      }
+    },
+    "aspectVariant": {
+      "type": "object",
+      "properties": {
+        "layers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/layer" }
+        },
+        "spots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/spot" }
+        },
+        "tip": { "type": "string", "minLength": 1, "maxLength": 280 }
+      }
+    }
+  }
+}
