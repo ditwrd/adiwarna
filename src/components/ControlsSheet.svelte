@@ -1,6 +1,7 @@
 <script lang="ts">
   import { OUTPUT_ASPECTS } from '../lib/overlay/types';
   import type { OutputAspect } from '../lib/overlay/types';
+  import { isOutputAspect } from '../lib/storage/settings';
   import { normalizeDigitalZoom } from '../lib/camera/zoom';
   import type { CameraFacingMode } from '../lib/camera/stream';
   import type {
@@ -87,6 +88,7 @@
   const nativeZoomAvailable = $derived(caps.zoom && zoomRange !== null);
   const torchVisible = $derived(caps.torch && torchSupported);
   const exposureVisible = $derived(caps.exposure && exposureRange !== null && exposureSupported);
+
   const guideCanFlip = $derived(
     activeTemplateId === 'golden-spiral' || activeTemplateId === 'golden-triangle',
   );
@@ -96,46 +98,54 @@
   });
 
   function readNumber(event: Event): number {
-    return Number((event.currentTarget as HTMLInputElement).value);
+    if (!(event.currentTarget instanceof HTMLInputElement)) return Number.NaN;
+
+    return Number(event.currentTarget.value);
   }
 
   function readSelect(event: Event): string {
-    return (event.currentTarget as HTMLSelectElement).value;
+    return event.currentTarget instanceof HTMLSelectElement ? event.currentTarget.value : '';
   }
 
   function handleOpacity(event: Event) {
     const percent = readNumber(event);
+
     if (!Number.isFinite(percent)) return;
     onUpdateSettings({ opacity: Math.min(1, Math.max(0.15, percent / 100)) });
   }
 
   function handleDigitalZoom(event: Event) {
     const value = readNumber(event);
+
     if (!Number.isFinite(value)) return;
     onDigitalZoom(normalizeDigitalZoom(value));
   }
 
   function handleNativeZoom(event: Event) {
     const value = readNumber(event);
+
     if (!Number.isFinite(value)) return;
     onNativeZoom(value);
   }
 
   function handleExposure(event: Event) {
     const value = readNumber(event);
+
     if (!Number.isFinite(value)) return;
     onExposure(value);
   }
 
   function handleAspect(event: Event) {
     const value = readSelect(event);
-    if ((OUTPUT_ASPECTS as readonly string[]).includes(value)) {
-      onUpdateSettings({ aspect: value as OutputAspect });
+
+    if (isOutputAspect(value)) {
+      onUpdateSettings({ aspect: value });
     }
   }
 
   function formatEv(value: number): string {
     const rounded = Math.round(value * 10) / 10;
+
     return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} EV`;
   }
 </script>

@@ -54,22 +54,58 @@ export interface CapabilityEnvironment {
   canShare?: boolean;
 }
 
-function toRange(
-  range: MediaSettingsRangeLike | undefined,
-  defaultStep: number,
-): { min: number; max: number; step: number } | null {
-  if (!range || typeof range !== 'object') return null;
+export interface CameraSettings {
+  width?: number;
+  height?: number;
+  frameRate?: number;
+  facingMode?: string;
+  torch?: boolean;
+  zoom?: number;
+  exposureCompensation?: number;
+}
+
+type CameraAdvancedConstraint = MediaTrackConstraintSet & {
+  torch?: boolean;
+  zoom?: number;
+  exposureCompensation?: number;
+};
+
+function isFiniteNumber(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value);
+}
+
+function isNumber(value: number | undefined): value is number {
+  return value !== undefined && Object.is(Number(value), value);
+}
+
+function isBoolean(value: boolean | undefined): value is boolean {
+  return value === true || value === false;
+}
+
+function isStringValue(value: string | undefined): value is string {
+  return value !== undefined && String(value) === value;
+}
+
+export function isCallable<T>(value: T): boolean {
+  return Object.prototype.toString.call(value) === '[object Function]';
+}
+
+function toRange(range: MediaSettingsRangeLike | undefined, defaultStep: number): ZoomRange | null {
+  if (!range) return null;
   const { min, max, step } = range;
-  if (typeof min !== 'number' || typeof max !== 'number') return null;
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+
+  if (!isFiniteNumber(min) || !isFiniteNumber(max)) return null;
+
   if (max <= min) return null;
-  const safeStep =
-    typeof step === 'number' && Number.isFinite(step) && step > 0 ? step : defaultStep;
+
+  const safeStep = isFiniteNumber(step) && step > 0 ? step : defaultStep;
+
   return { min, max, step: safeStep };
 }
 
 export function getZoomRange(caps: ExtendedTrackCapabilities | null | undefined): ZoomRange | null {
   if (!caps) return null;
+
   return toRange(caps.zoom, 0.1);
 }
 
@@ -77,31 +113,45 @@ export function getExposureRange(
   caps: ExtendedTrackCapabilities | null | undefined,
 ): ExposureRange | null {
   if (!caps) return null;
+
   return toRange(caps.exposureCompensation, 0.1);
 }
 
 function supportsFocus(caps: ExtendedTrackCapabilities | null | undefined): boolean {
   if (!caps) return false;
-  const ext: ExtendedTrackCapabilities = caps;
-  if (ext.pointsOfInterest === true) return true;
-  const modes = ext.focusMode;
+
+  if (caps.pointsOfInterest === true) return true;
+  const modes = caps.focusMode;
+
   if (Array.isArray(modes)) {
     return modes.includes('single-shot') || modes.includes('continuous');
   }
+
   return false;
 }
 
 function detectWakeLock(): boolean {
   if (typeof navigator === 'undefined') return false;
+
   if (!('wakeLock' in navigator)) return false;
   const wakeLock = navigator.wakeLock;
-  if (!wakeLock || typeof wakeLock !== 'object') return false;
-  return 'request' in wakeLock && typeof wakeLock.request === 'function';
+
+  if (wakeLock === undefined || wakeLock === null) return false;
+
+  return isCallable(wakeLock.request);
 }
 
 function detectShare(): boolean {
   if (typeof navigator === 'undefined') return false;
-  return typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+
+  return isCallable(navigator.share) && isCallable(navigator.canShare);
+}
+
+export function getImageCaptureConstructor(): typeof ImageCapture | null {
+  if (!('ImageCapture' in globalThis)) return null;
+  const candidate = globalThis.ImageCapture;
+
+  return isCallable(candidate) ? candidate : null;
 }
 
 export function deriveCapabilities(
@@ -109,8 +159,8 @@ export function deriveCapabilities(
   photoCaps?: PhotoCapabilitiesLike | null,
   env?: CapabilityEnvironment,
 ): CameraCapabilities {
-  const ext: ExtendedTrackCapabilities = trackCaps ?? {};
-  const imageCapture = env?.hasImageCapture ?? typeof ImageCapture === 'function';
+  const ext = trackCaps ?? {};
+  const imageCapture = env?.hasImageCapture ?? getImageCaptureConstructor() !== null;
   const wakeLock = env?.hasWakeLock ?? detectWakeLock();
   const share = env?.canShare ?? detectShare();
   void photoCaps;
@@ -128,12 +178,11 @@ export function deriveCapabilities(
 
 export function probeTrackCapabilities(track: MediaStreamTrack): ExtendedTrackCapabilities {
   try {
-    const caps: unknown = track.getCapabilities?.();
-    if (caps && typeof caps === 'object') {
-      const extended = caps as ExtendedTrackCapabilities;
-      return extended;
-    }
-    return {};
+    const caps = track.getCapabilities();
+
+    if (!caps) return {};
+
+    return caps;
   } catch {
     return {};
   }
@@ -142,20 +191,27 @@ export function probeTrackCapabilities(track: MediaStreamTrack): ExtendedTrackCa
 export async function probePhotoCapabilities(
   track: MediaStreamTrack,
 ): Promise<PhotoCapabilitiesLike | null> {
-  if (typeof ImageCapture !== 'function') return null;
+  const ImageCaptureCtor = getImageCaptureConstructor();
+
+  if (!ImageCaptureCtor) return null;
+
   try {
-    const capture = new ImageCapture(track);
-    if (!capture || typeof capture.getPhotoCapabilities !== 'function') return null;
-    const result: unknown = await capture.getPhotoCapabilities();
-    if (!result || typeof result !== 'object') return null;
+    const capture = new ImageCaptureCtor(track);
+
+    if (!isCallable(capture.getPhotoCapabilities)) return null;
+    const result = await capture.getPhotoCapabilities();
+
+    if (!result) return null;
+
     if (!('fillLightMode' in result)) return {};
     const fillLightMode = result.fillLightMode;
+
     if (Array.isArray(fillLightMode)) {
-      const modes = fillLightMode.filter(
-        (mode: unknown): mode is string => typeof mode === 'string',
-      );
+      const modes = fillLightMode.filter((mode) => String(mode) === mode);
+
       return { fillLightMode: modes };
     }
+
     return {};
   } catch {
     return null;
@@ -164,12 +220,12 @@ export async function probePhotoCapabilities(
 
 async function applyAdvancedConstraint(
   track: MediaStreamTrack,
-  constraint: Record<string, unknown>,
+  constraint: CameraAdvancedConstraint,
 ): Promise<boolean> {
   try {
-    const constraints: unknown = { advanced: [constraint] };
-    const typedConstraints = constraints as MediaTrackConstraints;
-    await track.applyConstraints(typedConstraints);
+    const constraints: MediaTrackConstraints = { advanced: [constraint] };
+    await track.applyConstraints(constraints);
+
     return true;
   } catch {
     return false;
@@ -178,10 +234,11 @@ async function applyAdvancedConstraint(
 
 function readSettingsSafe(track: MediaStreamTrack): ExtendedTrackSettings | null {
   try {
-    if (typeof track.getSettings !== 'function') return null;
     const settings = track.getSettings();
-    if (!settings || typeof settings !== 'object') return null;
-    return settings as ExtendedTrackSettings;
+
+    if (!settings) return null;
+
+    return settings;
   } catch {
     return null;
   }
@@ -189,70 +246,71 @@ function readSettingsSafe(track: MediaStreamTrack): ExtendedTrackSettings | null
 
 export async function applyTorch(track: MediaStreamTrack, on: boolean): Promise<boolean> {
   const applied = await applyAdvancedConstraint(track, { torch: on });
+
   if (!applied) return false;
   const settings = readSettingsSafe(track);
-  if (settings && typeof settings.torch === 'boolean') {
+
+  if (settings && isBoolean(settings.torch)) {
     return settings.torch === on;
   }
+
   return true;
 }
 
 export async function applyZoomConstraint(track: MediaStreamTrack, zoom: number): Promise<boolean> {
   if (!Number.isFinite(zoom)) return false;
   const applied = await applyAdvancedConstraint(track, { zoom });
+
   if (!applied) return false;
   const settings = readSettingsSafe(track);
-  if (settings && typeof settings.zoom === 'number' && Number.isFinite(settings.zoom)) {
+
+  if (settings && isFiniteNumber(settings.zoom)) {
     const tolerance = Math.max(0.1, Math.abs(zoom) * 0.02);
+
     return Math.abs(settings.zoom - zoom) <= tolerance;
   }
+
   return true;
 }
 
 export async function applyExposure(track: MediaStreamTrack, ev: number): Promise<boolean> {
   if (!Number.isFinite(ev)) return false;
   const applied = await applyAdvancedConstraint(track, { exposureCompensation: ev });
+
   if (!applied) return false;
   const settings = readSettingsSafe(track);
-  if (
-    settings &&
-    typeof settings.exposureCompensation === 'number' &&
-    Number.isFinite(settings.exposureCompensation)
-  ) {
+
+  if (settings && isFiniteNumber(settings.exposureCompensation)) {
     const tolerance = Math.max(0.25, Math.abs(ev) * 0.05);
+
     return Math.abs(settings.exposureCompensation - ev) <= tolerance;
   }
+
   return true;
 }
 
-export function readSettings(track: MediaStreamTrack): {
-  width?: number;
-  height?: number;
-  frameRate?: number;
-  facingMode?: string;
-  torch?: boolean;
-  zoom?: number;
-  exposureCompensation?: number;
-} {
+export function readSettings(track: MediaStreamTrack): CameraSettings {
   const settings = readSettingsSafe(track);
+
   if (!settings) return {};
-  const result: {
-    width?: number;
-    height?: number;
-    frameRate?: number;
-    facingMode?: string;
-    torch?: boolean;
-    zoom?: number;
-    exposureCompensation?: number;
-  } = {};
-  if (typeof settings.width === 'number') result.width = settings.width;
-  if (typeof settings.height === 'number') result.height = settings.height;
-  if (typeof settings.frameRate === 'number') result.frameRate = settings.frameRate;
-  if (typeof settings.facingMode === 'string') result.facingMode = settings.facingMode;
-  if (typeof settings.torch === 'boolean') result.torch = settings.torch;
-  if (typeof settings.zoom === 'number') result.zoom = settings.zoom;
-  if (typeof settings.exposureCompensation === 'number') {
+
+  const result: CameraSettings = {};
+
+  if (isNumber(settings.width)) result.width = settings.width;
+
+  if (isNumber(settings.height)) result.height = settings.height;
+
+  if (isNumber(settings.frameRate)) result.frameRate = settings.frameRate;
+
+  if (isStringValue(settings.facingMode)) result.facingMode = settings.facingMode;
+
+  if (isBoolean(settings.torch)) result.torch = settings.torch;
+
+  if (isNumber(settings.zoom)) result.zoom = settings.zoom;
+
+  if (isNumber(settings.exposureCompensation)) {
     result.exposureCompensation = settings.exposureCompensation;
   }
+
   return result;
 }

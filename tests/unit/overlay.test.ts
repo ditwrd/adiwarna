@@ -10,69 +10,100 @@ import {
 import { renderOverlaySvg } from '../../src/lib/overlay/render-svg';
 import { validateTemplate, validateTemplates } from '../../src/lib/overlay/schema';
 import type { SpiralChirality, SpiralCorner } from '../../src/lib/overlay/geometry';
-import type { Layer, OverlayTemplate, TemplateCategory } from '../../src/lib/overlay/types';
+import type { Layer, OverlayTemplate } from '../../src/lib/overlay/types';
 import { getTemplate, templates } from '../../src/templates';
+
+type JsonPrimitive = string | number | boolean | null;
+
+type JsonObject = { [key: string]: JsonValue };
+
+type JsonArray = JsonValue[];
+
+type JsonValue = JsonPrimitive | JsonArray | JsonObject;
 
 function requireTemplate(id: string): OverlayTemplate {
   const template = getTemplate(id);
+
   if (!template) throw new Error(`Missing template ${id}`);
+
   return template;
 }
 
-function cloneRecord(template: OverlayTemplate): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(template)) as Record<string, unknown>;
+function cloneRecord(template: OverlayTemplate): JsonObject {
+  const serialized = JSON.stringify(template);
+
+  // SAFETY: JSON.stringify emits valid JSON, and JSON.parse of a serialized OverlayTemplate yields a plain object record.
+  return JSON.parse(serialized) as JsonObject;
 }
 
-function assertLayerInBounds(layer: Layer, context: string): void {
+function assertLayerInBounds(layer: Layer): void {
+  const atLeast: Array<{ value: number; bound: number }> = [];
+  const above: Array<{ value: number; bound: number }> = [];
+  const atMost: Array<{ value: number; bound: number }> = [];
+
   switch (layer.type) {
     case 'line':
       for (const value of [layer.x1, layer.y1, layer.x2, layer.y2]) {
-        expect(value, context).toBeGreaterThanOrEqual(0);
-        expect(value, context).toBeLessThanOrEqual(1);
+        atLeast.push({ value, bound: 0 });
+        atMost.push({ value, bound: 1 });
       }
+
       break;
     case 'polyline':
-      expect(layer.points.length, context).toBeGreaterThanOrEqual(2);
+      atLeast.push({ value: layer.points.length, bound: 2 });
+
       for (const [u, v] of layer.points) {
-        expect(u, context).toBeGreaterThanOrEqual(0);
-        expect(u, context).toBeLessThanOrEqual(1);
-        expect(v, context).toBeGreaterThanOrEqual(0);
-        expect(v, context).toBeLessThanOrEqual(1);
+        for (const value of [u, v]) {
+          atLeast.push({ value, bound: 0 });
+          atMost.push({ value, bound: 1 });
+        }
       }
+
       break;
     case 'rect':
-      expect(layer.x, context).toBeGreaterThanOrEqual(0);
-      expect(layer.y, context).toBeGreaterThanOrEqual(0);
-      expect(layer.w, context).toBeGreaterThan(0);
-      expect(layer.h, context).toBeGreaterThan(0);
-      expect(layer.x + layer.w, context).toBeLessThanOrEqual(1 + 1e-9);
-      expect(layer.y + layer.h, context).toBeLessThanOrEqual(1 + 1e-9);
+      atLeast.push({ value: layer.x, bound: 0 }, { value: layer.y, bound: 0 });
+      above.push({ value: layer.w, bound: 0 }, { value: layer.h, bound: 0 });
+      atMost.push(
+        { value: layer.x + layer.w, bound: 1 + 1e-9 },
+        { value: layer.y + layer.h, bound: 1 + 1e-9 },
+      );
       break;
     case 'circle':
-      expect(layer.cx, context).toBeGreaterThanOrEqual(0);
-      expect(layer.cx, context).toBeLessThanOrEqual(1);
-      expect(layer.cy, context).toBeGreaterThanOrEqual(0);
-      expect(layer.cy, context).toBeLessThanOrEqual(1);
-      expect(layer.r, context).toBeGreaterThan(0);
+      atLeast.push({ value: layer.cx, bound: 0 }, { value: layer.cy, bound: 0 });
+      atMost.push({ value: layer.cx, bound: 1 }, { value: layer.cy, bound: 1 });
+      above.push({ value: layer.r, bound: 0 });
       break;
     case 'path':
-      expect(layer.d.length, context).toBeGreaterThan(0);
+      atLeast.push({ value: layer.d.length, bound: 1 });
       break;
+  }
+
+  for (const check of atLeast) {
+    expect(check.value).toBeGreaterThanOrEqual(check.bound);
+  }
+
+  for (const check of above) {
+    expect(check.value).toBeGreaterThan(check.bound);
+  }
+
+  for (const check of atMost) {
+    expect(check.value).toBeLessThanOrEqual(check.bound);
   }
 }
 
 describe('template schema', () => {
   it('accepts all 21 templates', () => {
     expect(templates.length).toBe(21);
+
     for (const template of templates) {
       const result = validateTemplate(template);
-      expect(result.errors, template.id).toEqual([]);
-      expect(result.valid, template.id).toBe(true);
+      expect(result.errors).toEqual([]);
+      expect(result.valid).toBe(true);
     }
   });
 
   it('rejects malformed template records', () => {
-    const cases: [string, (record: Record<string, unknown>) => void][] = [
+    const cases: [string, (record: JsonObject) => void][] = [
       ['wrong schemaVersion', (r) => (r.schemaVersion = 2)],
       ['bad id', (r) => (r.id = 'Rule Of Thirds')],
       ['empty name', (r) => (r.name = '')],
@@ -85,17 +116,13 @@ describe('template schema', () => {
       [
         'line coordinate out of range',
         (r) => {
-          const layers = r.layers as Record<string, unknown>[];
-          const first = layers[0];
-          if (first) first.x1 = 1.2;
+          r.layers = [{ type: 'line', x1: 1.2, y1: 0.5, x2: 0.25, y2: 0.5, role: 'guide' }];
         },
       ],
       [
         'invalid role',
         (r) => {
-          const layers = r.layers as Record<string, unknown>[];
-          const first = layers[0];
-          if (first) first.role = 'decorative';
+          r.layers = [{ type: 'line', x1: 0.25, y1: 0.5, x2: 0.25, y2: 0.5, role: 'decorative' }];
         },
       ],
       [
@@ -119,17 +146,13 @@ describe('template schema', () => {
       [
         'bad spot kind',
         (r) => {
-          const spots = r.spots as Record<string, unknown>[];
-          const first = spots[0];
-          if (first) first.kind = 'spotlight';
+          r.spots = [{ x: 0.5, y: 0.5, kind: 'spotlight' }];
         },
       ],
       [
         'spot coordinate out of range',
         (r) => {
-          const spots = r.spots as Record<string, unknown>[];
-          const first = spots[0];
-          if (first) first.x = -0.1;
+          r.spots = [{ x: -0.1, y: 0.5, kind: 'subject' }];
         },
       ],
       ['invalid aspectVariants key', (r) => (r.aspectVariants = { '5:4': { tip: 'x' } })],
@@ -143,12 +166,12 @@ describe('template schema', () => {
       ],
     ];
 
-    for (const [name, mutate] of cases) {
+    for (const [, mutate] of cases) {
       const record = cloneRecord(requireTemplate('rule-of-thirds'));
       mutate(record);
       const result = validateTemplate(record);
-      expect(result.valid, name).toBe(false);
-      expect(result.errors.length, name).toBeGreaterThan(0);
+      expect(result.valid).toBe(false);
+      expect(result.errors.length).toBeGreaterThan(0);
     }
   });
 
@@ -159,15 +182,18 @@ describe('template schema', () => {
     expect(validateTemplates([good])).toEqual([]);
     const errors = validateTemplates([good, bad]);
     expect(errors.length).toBeGreaterThan(0);
-    expect(errors.every((error) => typeof error === 'string')).toBe(true);
+    expect(errors.every((error) => error.startsWith('templates['))).toBe(true);
+    expect(errors).toContain('templates[1] (Bad_Id): id: expected a kebab-case string');
   });
 
   it('validates every template against the JSON Schema with Ajv', () => {
     const ajv = new Ajv2020({ allErrors: true, strict: false });
     const validate = ajv.compile(overlaySchema);
+
     for (const template of templates) {
       const ok = validate(template);
-      expect(ok, `${template.id}: ${JSON.stringify(validate.errors)}`).toBe(true);
+      expect(ok).toBe(true);
+      expect(validate.errors).toBeNull();
     }
   });
 });
@@ -177,11 +203,15 @@ describe('template geometry', () => {
     const resolved = resolveOverlay(requireTemplate('rule-of-thirds'), '4:3');
     const vertical: number[] = [];
     const horizontal: number[] = [];
+
     for (const layer of resolved.layers) {
       if (layer.type !== 'line') continue;
+
       if (layer.x1 === layer.x2) vertical.push(layer.x1);
+
       if (layer.y1 === layer.y2) horizontal.push(layer.y1);
     }
+
     vertical.sort((a, b) => a - b);
     horizontal.sort((a, b) => a - b);
     expect(vertical.length).toBe(2);
@@ -196,11 +226,15 @@ describe('template geometry', () => {
     const resolved = resolveOverlay(requireTemplate('golden-ratio-grid'), '3:4');
     const vertical: number[] = [];
     const horizontal: number[] = [];
+
     for (const layer of resolved.layers) {
       if (layer.type !== 'line') continue;
+
       if (layer.x1 === layer.x2) vertical.push(layer.x1);
+
       if (layer.y1 === layer.y2) horizontal.push(layer.y1);
     }
+
     vertical.sort((a, b) => a - b);
     horizontal.sort((a, b) => a - b);
     expect(vertical.length).toBe(2);
@@ -213,6 +247,7 @@ describe('template geometry', () => {
 
   it('matches golden triangle feet to t = a^2/(a^2+1) for 4:3 and 3:4', () => {
     const template = requireTemplate('golden-triangle');
+
     for (const aspect of ['4:3', '3:4']) {
       const ratio = aspectRatio(aspect);
       const t = (ratio * ratio) / (ratio * ratio + 1);
@@ -226,12 +261,15 @@ describe('template geometry', () => {
       const resolved = resolveOverlay(template, aspect);
       const feetSpots = resolved.spots.filter((spot) => spot.kind === 'detail');
       expect(feetSpots.length).toBe(2);
+
       for (const target of feet) {
         const found = feetSpots.some(
           (spot) => Math.abs(spot.x - target.x) < 1e-9 && Math.abs(spot.y - target.y) < 1e-9,
         );
-        expect(found, `${aspect} foot ${target.x},${target.y}`).toBe(true);
+
+        expect(found).toBe(true);
       }
+
       const lineLayers = resolved.layers.filter((layer) => layer.type === 'line');
       expect(lineLayers.length).toBe(3);
     }
@@ -241,6 +279,7 @@ describe('template geometry', () => {
     const corners: SpiralCorner[] = ['tl', 'tr', 'bl', 'br'];
     const chiralities: SpiralChirality[] = [1, -1];
     const seen = new Set<string>();
+
     for (const corner of corners) {
       for (const chirality of chiralities) {
         const geometry = goldenSpiralGeometry(4 / 3, { corner, chirality });
@@ -251,13 +290,16 @@ describe('template geometry', () => {
         expect(geometry.eye.x).toBeCloseTo(expectedX, 3);
         expect(geometry.eye.y).toBeCloseTo(expectedY, 3);
         expect(geometry.paths.length).toBeGreaterThan(3);
+
         for (const path of geometry.paths) {
           expect(path.startsWith('M ')).toBe(true);
           expect(path).toContain(' A ');
         }
+
         seen.add(JSON.stringify(geometry));
       }
     }
+
     expect(seen.size).toBe(8);
   });
 
@@ -265,20 +307,18 @@ describe('template geometry', () => {
     for (const template of templates) {
       for (const aspect of ['3:4', '16:9']) {
         const resolved = resolveOverlay(template, aspect);
-        expect(resolved.layers.length, `${template.id}@${aspect}`).toBeGreaterThan(0);
-        expect(resolved.spots.length, `${template.id}@${aspect}`).toBeGreaterThan(0);
-        resolved.layers.forEach((layer, index) =>
-          assertLayerInBounds(layer, `${template.id}@${aspect} layer ${index}`),
-        );
+        expect(resolved.layers.length).toBeGreaterThan(0);
+        expect(resolved.spots.length).toBeGreaterThan(0);
+        resolved.layers.forEach((layer) => assertLayerInBounds(layer));
+
         for (const spot of resolved.spots) {
-          expect(spot.x, `${template.id}@${aspect} spot x`).toBeGreaterThanOrEqual(0);
-          expect(spot.x, `${template.id}@${aspect} spot x`).toBeLessThanOrEqual(1);
-          expect(spot.y, `${template.id}@${aspect} spot y`).toBeGreaterThanOrEqual(0);
-          expect(spot.y, `${template.id}@${aspect} spot y`).toBeLessThanOrEqual(1);
-          if (spot.r !== undefined) {
-            expect(spot.r, `${template.id}@${aspect} spot r`).toBeGreaterThan(0);
-          }
+          expect(spot.x).toBeGreaterThanOrEqual(0);
+          expect(spot.x).toBeLessThanOrEqual(1);
+          expect(spot.y).toBeGreaterThanOrEqual(0);
+          expect(spot.y).toBeLessThanOrEqual(1);
         }
+
+        expect(resolved.spots.every((spot) => spot.r === undefined || spot.r > 0)).toBe(true);
       }
     }
   });
@@ -317,7 +357,7 @@ describe('SVG renderer', () => {
       schemaVersion: 1,
       id: 'variant-test',
       name: 'Variant Test',
-      category: 'classic' as TemplateCategory,
+      category: 'classic',
       aspect: 'any',
       description: 'Variant test template.',
       tip: 'Base tip.',
@@ -331,6 +371,7 @@ describe('SVG renderer', () => {
         },
       },
     };
+
     const resolved43 = resolveOverlay(custom, '4:3');
     expect(resolved43.tip).toBe('Variant tip.');
     expect(resolved43.spots[0]?.x).toBe(0.75);
@@ -364,6 +405,7 @@ describe('SVG renderer', () => {
         },
       ],
     };
+
     const shown = renderOverlaySvg(template, { aspect: '1:1', showSpots: true });
     expect(shown).toContain('UNIQUE_SPOT_LABEL &lt;&amp;&gt;');
     const defaulted = renderOverlaySvg(template, { aspect: '1:1' });
@@ -379,11 +421,13 @@ describe('SVG renderer', () => {
     const flipped = renderOverlaySvg(template, { aspect: '4:3', flipH: true });
     expect(flipped).not.toBe(normal);
     expect(flipped).toContain('transform="translate(1000 0) scale(-1 1)"');
+
     const flippedBoth = renderOverlaySvg(template, {
       aspect: '4:3',
       flipH: true,
       flipV: true,
     });
+
     expect(flippedBoth).toContain('scale(-1 -1)');
   });
 
@@ -409,10 +453,12 @@ describe('SVG renderer', () => {
       ],
       spots: [{ x: 0.5, y: 0.5, r: 0.04, label: 'Spot <script>&"', kind: 'subject' }],
     };
+
     const svg = renderOverlaySvg(template, {
       aspect: '1:1',
       className: 'custom"class<&>',
     });
+
     expect(svg).toContain('Layer &lt;b&gt;&amp;&quot;');
     expect(svg).toContain('Spot &lt;script&gt;&amp;&quot;');
     expect(svg).not.toContain('<script>');

@@ -31,8 +31,10 @@
   });
 
   function formatBytes(value: number | undefined): string {
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '';
+    if (value === undefined || !Number.isFinite(value) || value < 0) return '';
+
     if (value < 1024 * 1024) return `${Math.max(1, Math.round(value / 1024))} KB`;
+
     return `${(value / (1024 * 1024)).toFixed(1)} MB`;
   }
 
@@ -55,10 +57,12 @@
     void (async () => {
       try {
         const [items, estimate] = await Promise.all([listGalleryPhotos(), storageEstimate()]);
+
         if (cancelled) return;
         entries = items.map((item) => ({ item, url: URL.createObjectURL(item.blob) }));
         const used = formatBytes(estimate.usage);
         const quota = formatBytes(estimate.quota);
+
         if (used && quota) usageNote = `Using about ${used} of ${quota} available browser storage.`;
         else if (used) usageNote = `Using about ${used} of browser storage.`;
       } catch (error) {
@@ -71,6 +75,7 @@
         if (!cancelled) loading = false;
       }
     })();
+
     return () => {
       cancelled = true;
     };
@@ -83,9 +88,11 @@
 
   async function handleDelete(entry: Entry) {
     errorMessage = '';
+
     try {
       await deleteGalleryPhoto(entry.item.id);
       entries = entries.filter((candidate) => candidate.item.id !== entry.item.id);
+
       try {
         URL.revokeObjectURL(entry.url);
       } catch {

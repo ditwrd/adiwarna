@@ -1,5 +1,7 @@
 /** Camera stream lifecycle: support checks, constraint fallback, preview readiness, wake lock. */
 
+import { isCallable } from './capabilities';
+
 export type CameraErrorCode =
   | 'insecure-context'
   | 'unsupported'
@@ -44,10 +46,11 @@ export function checkCameraSupport(): CameraSupportResult {
       message: CAMERA_ERROR_MESSAGES['insecure-context'],
     };
   }
+
   if (
     typeof navigator === 'undefined' ||
     !navigator.mediaDevices ||
-    typeof navigator.mediaDevices.getUserMedia !== 'function'
+    !isCallable(navigator.mediaDevices.getUserMedia)
   ) {
     return {
       ok: false,
@@ -55,17 +58,23 @@ export function checkCameraSupport(): CameraSupportResult {
       message: CAMERA_ERROR_MESSAGES.unsupported,
     };
   }
+
   return { ok: true };
 }
 
-function errorName(error: unknown): string {
-  if (error && typeof error === 'object' && 'name' in error && typeof error.name === 'string') {
-    return error.name;
-  }
-  return '';
+function errorName<T>(error: T): string {
+  if (error === null || error === undefined || isCallable(error)) return '';
+
+  const boxed = Object(error);
+
+  if (!('name' in boxed)) return '';
+
+  const name = boxed.name;
+
+  return String(name) === name ? String(name) : '';
 }
 
-export function classifyCameraError(error: unknown): CameraErrorCode {
+export function classifyCameraError<T>(error: T): CameraErrorCode {
   switch (errorName(error)) {
     case 'NotAllowedError':
     case 'SecurityError':
@@ -123,7 +132,8 @@ export async function openCameraStream(
 ): Promise<MediaStream> {
   const devices =
     mediaDevices ?? (typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined);
-  if (!devices || typeof devices.getUserMedia !== 'function') {
+
+  if (!devices || !isCallable(devices.getUserMedia)) {
     throw new CameraError('unsupported');
   }
 
@@ -137,9 +147,11 @@ export async function openCameraStream(
     } catch (error) {
       const code = classifyCameraError(error);
       lastCode = code;
+
       if (code === 'overconstrained') {
         continue;
       }
+
       throw new CameraError(code);
     }
   }
@@ -149,6 +161,7 @@ export async function openCameraStream(
 
 export function stopStream(stream: MediaStream | null | undefined): void {
   if (!stream) return;
+
   try {
     for (const track of stream.getTracks()) {
       try {
@@ -187,29 +200,32 @@ export function waitForVideoReady(
     video.removeEventListener('loadedmetadata', onMetadata);
     video.removeEventListener('loadeddata', onFrame);
     video.removeEventListener('error', onError);
-    if (rafHandle && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafHandle);
+
+    if (rafHandle && isCallable(globalThis.cancelAnimationFrame)) {
+      globalThis.cancelAnimationFrame(rafHandle);
     }
+
     if (
       frameHandle !== null &&
       hasCancelFrameCallback &&
-      typeof video.cancelVideoFrameCallback === 'function'
+      isCallable(video.cancelVideoFrameCallback)
     ) {
       video.cancelVideoFrameCallback(frameHandle);
     }
   };
 
-  const fail = (error: unknown) => {
+  const fail = (error: Error | null) => {
     if (settled) return;
     settled = true;
     cleanup();
-    reject(error instanceof Error ? error : new Error('Video preview failed to start.'));
+    reject(error ?? new Error('Video preview failed to start.'));
   };
 
   const finish = () => {
     if (settled) return;
     const width = video.videoWidth;
     const height = video.videoHeight;
+
     if (!(width > 0 && height > 0)) return;
     settled = true;
     cleanup();
@@ -218,18 +234,22 @@ export function waitForVideoReady(
 
   const waitForFrame = () => {
     if (settled) return;
+
     if (video.videoWidth > 0 && video.videoHeight > 0) {
       finish();
+
       return;
     }
-    if (hasVideoFrameCallback && typeof video.requestVideoFrameCallback === 'function') {
+
+    if (hasVideoFrameCallback && isCallable(video.requestVideoFrameCallback)) {
       frameHandle = video.requestVideoFrameCallback(() => {
         frameHandle = null;
         finish();
+
         if (!settled) waitForFrame();
       });
-    } else if (typeof requestAnimationFrame === 'function') {
-      rafHandle = requestAnimationFrame(() => {
+    } else if (isCallable(globalThis.requestAnimationFrame)) {
+      rafHandle = globalThis.requestAnimationFrame(() => {
         rafHandle = 0;
         waitForFrame();
       });
@@ -260,11 +280,15 @@ export function waitForVideoReady(
 
   try {
     const playResult = video.play();
-    if (playResult && typeof playResult.catch === 'function') {
-      playResult.catch((error: unknown) => fail(error));
+
+    if (playResult && isCallable(playResult.catch)) {
+      playResult.catch((reason) => {
+        fail(reason instanceof Error ? reason : null);
+      });
     }
   } catch (error) {
-    fail(error);
+    fail(error instanceof Error ? error : null);
+
     return promise;
   }
 
@@ -279,15 +303,17 @@ export function waitForVideoReady(
 
 export function isStandalone(): boolean {
   try {
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    if (typeof window !== 'undefined' && isCallable(window.matchMedia)) {
       if (window.matchMedia('(display-mode: standalone)').matches) return true;
     }
+
     if (typeof navigator !== 'undefined' && 'standalone' in navigator) {
       if (navigator.standalone === true) return true;
     }
   } catch {
     // Fall through to false.
   }
+
   return false;
 }
 
@@ -297,17 +323,21 @@ interface WakeLockLike {
 
 function getWakeLock(): WakeLockLike | null {
   if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return null;
-  const candidate: unknown = navigator.wakeLock;
-  if (!candidate || typeof candidate !== 'object') return null;
-  if (!('request' in candidate) || typeof candidate.request !== 'function') return null;
-  const wakeLock: WakeLockLike = candidate as WakeLockLike;
-  return wakeLock;
+  const candidate = navigator.wakeLock;
+
+  if (candidate === undefined || candidate === null) return null;
+
+  if (!isCallable(candidate.request)) return null;
+
+  return candidate;
 }
 
 export async function requestScreenWakeLock(): Promise<WakeLockSentinel | null> {
   try {
     const wakeLock = getWakeLock();
+
     if (!wakeLock) return null;
+
     return await wakeLock.request('screen');
   } catch {
     return null;
@@ -318,7 +348,8 @@ export function releaseScreenWakeLock(sentinel: WakeLockSentinel | null | undefi
   try {
     if (!sentinel) return;
     const result = sentinel.release();
-    if (result && typeof result.catch === 'function') {
+
+    if (result && isCallable(result.catch)) {
       result.catch(() => undefined);
     }
   } catch {

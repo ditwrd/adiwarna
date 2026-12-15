@@ -28,12 +28,17 @@
   $effect(() => {
     const panel = panelEl;
     const items = visibleTemplates;
+
     if (!panel) return;
+
     if (items.length === 0) {
       panel.focus();
+
       return;
     }
+
     const selected = panel.querySelector<HTMLElement>('[aria-checked="true"]');
+
     if (selected) selected.focus();
     else panel.focus();
   });

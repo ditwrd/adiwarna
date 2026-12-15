@@ -7,10 +7,18 @@
  * non-blocking prompt, and only send SKIP_WAITING when the user asks to reload.
  */
 
+export type PwaError = Error | DOMException;
+
 export interface PwaCallbacks {
   onNeedRefresh?: () => void;
   onOfflineReady?: () => void;
-  onError?: (error: unknown) => void;
+  onError?: (error: PwaError) => void;
+}
+
+function normalizePwaError(cause: unknown): PwaError {
+  if (cause instanceof Error || cause instanceof DOMException) return cause;
+
+  return new Error(String(cause), { cause });
 }
 
 export interface PwaController {
@@ -29,6 +37,7 @@ export function initPwa(callbacks: PwaCallbacks = {}): PwaController {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
     return NOOP;
   }
+
   if (import.meta.env.DEV) {
     return NOOP;
   }
@@ -39,6 +48,7 @@ export function initPwa(callbacks: PwaCallbacks = {}): PwaController {
 
   const promptIfUpdate = (worker: ServiceWorker | null) => {
     if (!worker) return;
+
     // An installed worker is an update only when a controller already exists.
     if (!navigator.serviceWorker.controller) return;
     waitingWorker = worker;
@@ -70,14 +80,18 @@ export function initPwa(callbacks: PwaCallbacks = {}): PwaController {
         scope: '/',
         updateViaCache: 'none',
       });
+
       registration = reg;
+
       if (reg.waiting && navigator.serviceWorker.controller) {
         promptIfUpdate(reg.waiting);
       }
+
       reg.addEventListener('updatefound', () => {
         trackInstalling(reg.installing);
       });
       trackInstalling(reg.installing);
+
       if (!navigator.serviceWorker.controller) {
         // First install: wait until it finishes installing to signal offline readiness.
         reg.addEventListener('updatefound', () => {
@@ -89,8 +103,8 @@ export function initPwa(callbacks: PwaCallbacks = {}): PwaController {
           });
         });
       }
-    } catch (error) {
-      callbacks.onError?.(error);
+    } catch (cause) {
+      callbacks.onError?.(normalizePwaError(cause));
     }
   };
 
@@ -100,16 +114,13 @@ export function initPwa(callbacks: PwaCallbacks = {}): PwaController {
     applyUpdate: () => {
       if (!waitingWorker) return;
       reloading = false;
-      waitingWorker.postMessage(
-        { type: 'SKIP_WAITING' },
-        new URL(waitingWorker.scriptURL).origin,
-      );
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' }, []);
     },
     checkForUpdate: async () => {
       try {
         await registration?.update();
-      } catch (error) {
-        callbacks.onError?.(error);
+      } catch (cause) {
+        callbacks.onError?.(normalizePwaError(cause));
       }
     },
   };

@@ -18,21 +18,28 @@ interface HeaderRule {
 function parseHeadersFile(source: string): HeaderRule[] {
   const rules: HeaderRule[] = [];
   let current: HeaderRule | null = null;
+
   for (const rawLine of source.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
+
     if (!trimmed || trimmed.startsWith('#')) continue;
+
     if (!/^\s/.test(rawLine)) {
       current = { pattern: trimmed, headers: [] };
       rules.push(current);
       continue;
     }
+
     if (!current) continue;
     const separator = rawLine.indexOf(':');
+
     if (separator < 0) continue;
     const name = rawLine.slice(0, separator).trim();
     const value = rawLine.slice(separator + 1).trim();
+
     if (name) current.headers.push([name, value]);
   }
+
   return rules;
 }
 
@@ -42,22 +49,27 @@ function escapeRegex(value: string): string {
 
 function matchesPattern(pattern: string, pathname: string): boolean {
   const regexSource = pattern.split('*').map(escapeRegex).join('.*');
+
   return new RegExp(`^${regexSource}$`).test(pathname);
 }
 
 function resolveHeaders(pathname: string, rules: readonly HeaderRule[]): Record<string, string> {
   const result = new Map<string, string>();
+
   for (const rule of rules) {
     if (!matchesPattern(rule.pattern, pathname)) continue;
+
     for (const [name, value] of rule.headers) {
       result.set(name.toLowerCase(), value);
     }
   }
+
   return Object.fromEntries(result);
 }
 
 function contentTypeFor(filePath: string): string {
   const extension = path.extname(filePath).toLowerCase();
+
   switch (extension) {
     case '.html':
       return 'text/html; charset=utf-8';
@@ -94,16 +106,21 @@ test.beforeAll(async () => {
         const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
         const filePath = path.resolve(DIST, relative);
         const distPrefix = `${path.resolve(DIST)}${path.sep}`;
+
         if (!filePath.startsWith(distPrefix)) {
           response.statusCode = 403;
           response.end('Forbidden');
+
           return;
         }
+
         const body = await readFile(filePath);
         const headers = resolveHeaders(pathname, parsedRules);
+
         for (const [name, value] of Object.entries(headers)) {
           response.setHeader(name, value);
         }
+
         response.setHeader('Content-Type', contentTypeFor(filePath));
         response.setHeader('Content-Length', String(body.length));
         response.statusCode = 200;
@@ -114,15 +131,18 @@ test.beforeAll(async () => {
       }
     })();
   });
+
   server = instance;
 
   const listening = Promise.withResolvers<void>();
   instance.listen(0, '127.0.0.1', () => listening.resolve());
   await listening.promise;
   const address = instance.address();
-  if (!address || typeof address === 'string') {
+
+  if (!address || !(address instanceof Object)) {
     throw new Error('Could not determine ephemeral server port');
   }
+
   baseUrl = `http://127.0.0.1:${address.port}`;
 });
 
@@ -143,16 +163,19 @@ test('static dist server applies _headers security and cache policies', async ()
   );
 
   const headerSource = await readFile(PUBLIC_HEADERS, 'utf8');
+
   for (const line of headerSource.split(/\r?\n/)) {
     if (!/^\s*Content-Security-Policy:/i.test(line)) continue;
     expect(line).not.toContain("'unsafe-inline'");
     expect(line).not.toContain("'unsafe-eval'");
   }
+
   expect(headerSource).not.toMatch(/^\s*Access-Control-Allow-Origin:\s*\*/im);
 
   const assetFiles = await readdir(path.join(DIST, 'assets'));
   const jsAsset = assetFiles.find((file) => file.endsWith('.js'));
   expect(jsAsset).toBeTruthy();
+
   if (!jsAsset) throw new Error('No built JS asset found in dist/assets');
 
   const rootResponse = await fetch(`${baseUrl}/`);

@@ -1,9 +1,67 @@
 import { test, expect, type Page } from '@playwright/test';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const DIST = path.join(ROOT, 'dist');
+
+declare global {
+  interface Window {
+    bootToken?: string;
+  }
+}
+
+interface PrecacheObjectEntry {
+  url: string;
+}
+
+interface ManifestIcon {
+  src?: string;
+  sizes?: string;
+  purpose?: string;
+}
+
+interface WebManifest {
+  name: string;
+  short_name: string;
+  start_url: string;
+  display: string;
+  icons: ManifestIcon[];
+}
+
+const ajv = new Ajv2020({ allErrors: true, strict: false });
+const validatePrecacheString = ajv.compile<string>({ type: 'string' });
+
+const validatePrecacheObject = ajv.compile<PrecacheObjectEntry>({
+  type: 'object',
+  properties: {
+    url: { type: 'string' },
+  },
+  required: ['url'],
+});
+
+const validateManifest = ajv.compile<WebManifest>({
+  type: 'object',
+  properties: {
+    name: { type: 'string' },
+    short_name: { type: 'string' },
+    start_url: { type: 'string' },
+    display: { type: 'string' },
+    icons: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          src: { type: 'string' },
+          sizes: { type: 'string' },
+          purpose: { type: 'string' },
+        },
+      },
+    },
+  },
+  required: ['name', 'short_name', 'start_url', 'display', 'icons'],
+});
 
 const TEMPLATE_IDS = [
   'rule-of-thirds',
@@ -51,8 +109,10 @@ function balancedBracketSlice(source: string, openIndex: number): string | null 
   let inString = false;
   let quote = '';
   let escaped = false;
+
   for (let index = openIndex; index < source.length; index += 1) {
     const char = source[index];
+
     if (inString) {
       if (escaped) {
         escaped = false;
@@ -61,66 +121,85 @@ function balancedBracketSlice(source: string, openIndex: number): string | null 
       } else if (char === quote) {
         inString = false;
       }
+
       continue;
     }
+
     if (char === '"' || char === "'") {
       inString = true;
       quote = char;
       continue;
     }
+
     if (char === '[') {
       depth += 1;
     } else if (char === ']') {
       depth -= 1;
+
       if (depth === 0) {
         return source.slice(openIndex, index + 1);
       }
     }
   }
+
   return null;
 }
 
 function extractPrecacheUrls(sw: string): string[] {
   const arraySlices: string[] = [];
   const callIndex = sw.indexOf('precacheAndRoute(');
+
   if (callIndex >= 0) {
     const openIndex = sw.indexOf('[', callIndex);
     const slice = balancedBracketSlice(sw, openIndex);
+
     if (slice) arraySlices.push(slice);
   }
+
   const varMatch = /(?:const|let|var)\s+precacheManifest\s*=\s*/.exec(sw);
+
   if (varMatch) {
     const afterAssign = varMatch.index + varMatch[0].length;
     const openIndex = sw.indexOf('[', afterAssign);
+
     if (openIndex === afterAssign) {
       const slice = balancedBracketSlice(sw, openIndex);
+
       if (slice) arraySlices.push(slice);
     }
   }
+
   for (const slice of arraySlices) {
     let parsed: unknown;
+
     try {
       parsed = JSON.parse(slice);
     } catch {
       continue;
     }
+
     if (!Array.isArray(parsed)) continue;
     const urls: string[] = [];
+
     for (const entry of parsed) {
-      if (typeof entry === 'string') {
+      if (validatePrecacheString(entry)) {
         urls.push(entry);
-      } else if (entry && typeof entry === 'object' && 'url' in entry) {
-        if (typeof entry.url === 'string') urls.push(entry.url);
+      } else if (validatePrecacheObject(entry)) {
+        urls.push(entry.url);
       }
     }
+
     if (urls.length > 0) return urls;
   }
+
   const fallback: string[] = [];
   const regex = /\burl\s*:\s*["']([^"']+)["']/g;
   let match: RegExpExecArray | null;
+
   while ((match = regex.exec(sw)) !== null) {
     if (match[1]) fallback.push(match[1]);
   }
+
   return fallback;
 }
 
@@ -131,6 +210,7 @@ function assertNoAutomaticSkipWaiting(sw: string): void {
 
   const regex = /skipWaiting\s*\(/g;
   let match: RegExpExecArray | null;
+
   while ((match = regex.exec(sw)) !== null) {
     const before = sw.slice(Math.max(0, match.index - 300), match.index);
     const after = sw.slice(match.index, Math.min(sw.length, match.index + 120));
@@ -145,18 +225,23 @@ function assertNoAutomaticSkipWaiting(sw: string): void {
 async function dismissOnboardingIfPresent(page: Page): Promise<void> {
   const allow = page.getByTestId('allow-camera');
   const onboarding = page.getByTestId('onboarding');
+
   if (!(await onboarding.isVisible().catch(() => false))) {
     await expect(allow).toBeVisible();
   }
+
   if (await onboarding.isVisible().catch(() => false)) {
     const skip = page.getByTestId('onboarding-skip');
+
     if (await skip.isVisible().catch(() => false)) {
       await skip.click();
     } else {
       await page.getByTestId('onboarding-done').click();
     }
+
     await expect(onboarding).toBeHidden();
   }
+
   await expect(allow).toBeVisible();
 }
 
@@ -167,13 +252,9 @@ async function waitForVideoReady(page: Page): Promise<void> {
     .poll(
       async () =>
         video.evaluate((el) => {
-          const element = el as HTMLVideoElement;
-          return (
-            element.readyState >= 2 &&
-            element.videoWidth > 0 &&
-            element.videoHeight > 0 &&
-            !element.paused
-          );
+          if (!(el instanceof HTMLVideoElement)) return false;
+
+          return el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0 && !el.paused;
         }),
       { timeout: 20_000, message: 'fake camera video should deliver frames' },
     )
@@ -182,7 +263,9 @@ async function waitForVideoReady(page: Page): Promise<void> {
 
 function getBaseUrl(): string {
   const configured = test.info().project.use.baseURL;
-  if (typeof configured === 'string' && configured.length > 0) return configured;
+
+  if (configured !== undefined && configured.length > 0) return configured;
+
   return 'http://127.0.0.1:4173';
 }
 
@@ -208,14 +291,19 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
     const tagUrls: string[] = [];
     const scriptPattern = /<script\b[^>]*\bsrc=["']([^"']+)["']/gi;
     let tagMatch: RegExpExecArray | null;
+
     while ((tagMatch = scriptPattern.exec(indexHtml)) !== null) {
       if (tagMatch[1]) tagUrls.push(tagMatch[1]);
     }
+
     const linkPattern = /<link\b[^>]*\bhref=["']([^"']+)["']/gi;
+
     while ((tagMatch = linkPattern.exec(indexHtml)) !== null) {
       if (tagMatch[1]) tagUrls.push(tagMatch[1]);
     }
+
     expect(tagUrls.length).toBeGreaterThan(0);
+
     for (const url of tagUrls) {
       expect(url.startsWith('//'), `protocol-relative URL in index.html: ${url}`).toBe(false);
       expect(
@@ -229,6 +317,7 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
     const cssFiles = assetFiles.filter((file) => file.endsWith('.css'));
     const jsFiles = assetFiles.filter((file) => file.endsWith('.js'));
     expect(jsFiles.length).toBeGreaterThan(0);
+
     for (const cssFile of cssFiles) {
       const css = await readFile(path.join(assetsDir, cssFile), 'utf8');
       expect(css).not.toMatch(/url\(\s*["']?https?:/i);
@@ -236,41 +325,32 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
     }
 
     const manifestRaw: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
-    expect(manifestRaw && typeof manifestRaw === 'object').toBe(true);
-    if (!manifestRaw || typeof manifestRaw !== 'object') throw new Error('Invalid manifest');
-    expect('name' in manifestRaw && typeof manifestRaw.name === 'string').toBe(true);
-    expect('short_name' in manifestRaw && typeof manifestRaw.short_name === 'string').toBe(true);
-    expect('start_url' in manifestRaw && manifestRaw.start_url === '/').toBe(true);
-    expect('display' in manifestRaw && manifestRaw.display === 'standalone').toBe(true);
-    expect('icons' in manifestRaw && Array.isArray(manifestRaw.icons)).toBe(true);
-    if (!('icons' in manifestRaw) || !Array.isArray(manifestRaw.icons)) {
-      throw new Error('Manifest icons missing');
-    }
-    const icons: unknown[] = manifestRaw.icons;
-    const iconInfos = icons.filter(
-      (icon): icon is Record<string, unknown> => Boolean(icon) && typeof icon === 'object',
-    );
-    expect(iconInfos.some((icon) => icon.sizes === '192x192' && typeof icon.src === 'string')).toBe(
-      true,
-    );
-    expect(iconInfos.some((icon) => icon.sizes === '512x512' && typeof icon.src === 'string')).toBe(
-      true,
-    );
+    expect(validateManifest(manifestRaw), JSON.stringify(validateManifest.errors)).toBe(true);
+
+    if (!validateManifest(manifestRaw)) throw new Error('Invalid manifest');
+
+    expect(manifestRaw.start_url).toBe('/');
+    expect(manifestRaw.display).toBe('standalone');
+
+    const iconInfos = manifestRaw.icons;
+
+    expect(iconInfos.some((icon) => icon.sizes === '192x192' && icon.src !== undefined)).toBe(true);
+    expect(iconInfos.some((icon) => icon.sizes === '512x512' && icon.src !== undefined)).toBe(true);
     expect(
       iconInfos.some(
         (icon) =>
-          typeof icon.purpose === 'string' &&
-          icon.purpose.split(/\s+/).includes('maskable') &&
-          typeof icon.src === 'string',
+          icon.purpose?.split(/\s+/).includes('maskable') === true && icon.src !== undefined,
       ),
     ).toBe(true);
+
     for (const icon of iconInfos) {
-      if (typeof icon.src !== 'string') continue;
+      if (icon.src === undefined) continue;
       const relative = icon.src.startsWith('/') ? icon.src.slice(1) : icon.src;
       expect(await exists(path.join(DIST, relative)), `manifest icon missing: ${icon.src}`).toBe(
         true,
       );
     }
+
     for (const required of [
       'favicon.svg',
       'icons/apple-touch-180.png',
@@ -289,9 +369,12 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
     expect(precacheUrls.length).toBeGreaterThan(0);
     const normalizedPrecache = new Set(precacheUrls.map(normalizePrecacheUrl));
 
-    const referencedAssets = [...tagUrls]
-      .map((url) => normalizePrecacheUrl(url))
-      .filter((url) => url.startsWith('assets/'));
+    const referencedAssets = tagUrls.flatMap((url) => {
+      const normalized = normalizePrecacheUrl(url);
+
+      return normalized.startsWith('assets/') ? [normalized] : [];
+    });
+
     expect(referencedAssets.length).toBeGreaterThan(0);
     expect(referencedAssets.some((url) => url.endsWith('.js'))).toBe(true);
 
@@ -305,13 +388,16 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
       'icons/icon-512.png',
       'icons/icon-maskable-512.png',
     ]);
+
     for (const expectedUrl of expectedPrecache) {
       expect(normalizedPrecache.has(expectedUrl), `precache missing: ${expectedUrl}`).toBe(true);
     }
+
     expect(
       [...normalizedPrecache].some((url) => /(^|\/)_headers$/.test(url)),
       '_headers must not be precached',
     ).toBe(false);
+
     for (const precached of normalizedPrecache) {
       expect(
         await exists(path.join(DIST, precached)),
@@ -320,9 +406,11 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
     }
 
     let jsBundle = '';
+
     for (const jsFile of jsFiles) {
       jsBundle += await readFile(path.join(assetsDir, jsFile), 'utf8');
     }
+
     for (const id of TEMPLATE_IDS) {
       expect(jsBundle, `template id missing from built JS bundle: ${id}`).toContain(id);
     }
@@ -341,9 +429,12 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
     context.on('request', (request) => {
       const url = request.url();
       requests.push(url);
+
       try {
         const parsed = new URL(url);
+
         if (parsed.protocol === 'data:' || parsed.protocol === 'blob:') return;
+
         if (parsed.origin !== baseOrigin) violations.push(url);
       } catch {
         violations.push(url);
@@ -384,9 +475,11 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
       await expect(
         page.getByTestId('overlay').locator('svg[data-template="rule-of-thirds"]'),
       ).toBeVisible();
+
       if (await picker.isVisible().catch(() => false)) {
         await page.keyboard.press('Escape');
       }
+
       await expect(picker).toBeHidden();
 
       await page.getByTestId('shutter').click();
@@ -397,6 +490,7 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
         .poll(async () =>
           preview.evaluate((el) => {
             const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+
             return !!img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0;
           }),
         )
@@ -421,27 +515,25 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
 
   test('fresh load does not auto-reload or show an update banner', async ({ page }) => {
     await page.addInitScript(() => {
-      Object.defineProperty(window, '__bootToken', {
+      Object.defineProperty(window, 'bootToken', {
         value: `${Date.now()}-${Math.random()}`,
         configurable: true,
       });
     });
     await page.goto('/');
     await dismissOnboardingIfPresent(page);
-    const token = await page.evaluate(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(window, '__bootToken');
-      return typeof descriptor?.value === 'string' ? descriptor.value : null;
-    });
+
+    const token = await page.evaluate(() => window.bootToken ?? null);
+
     expect(token).toBeTruthy();
 
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
     });
     await page.waitForTimeout(750);
-    const after = await page.evaluate(() => {
-      const descriptor = Object.getOwnPropertyDescriptor(window, '__bootToken');
-      return typeof descriptor?.value === 'string' ? descriptor.value : null;
-    });
+
+    const after = await page.evaluate(() => window.bootToken ?? null);
+
     expect(after).toBe(token);
     await expect(page.getByTestId('update-banner')).toBeHidden();
   });

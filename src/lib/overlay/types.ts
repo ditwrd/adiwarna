@@ -1,12 +1,15 @@
 /** Shared data model for composition overlay templates. */
 
 export const TEMPLATE_CATEGORIES = ['classic', 'modern', 'fun'] as const;
+
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
 export const TEMPLATE_ASPECTS = ['any', '1:1', '4:5', '3:4', '9:16', '4:3', '3:2', '16:9'] as const;
+
 export type TemplateAspect = (typeof TEMPLATE_ASPECTS)[number];
 
 export const OUTPUT_ASPECTS = ['auto', '1:1', '4:5', '3:4', '4:3', '16:9', '9:16'] as const;
+
 export type OutputAspect = (typeof OUTPUT_ASPECTS)[number];
 
 export type LayerRole = 'guide' | 'safe' | 'keep-empty' | 'dim' | 'subject';

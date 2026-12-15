@@ -12,6 +12,7 @@ interface SpiralArc {
 }
 
 export type SpiralCorner = 'tl' | 'tr' | 'bl' | 'br';
+
 export type SpiralChirality = 1 | -1;
 
 export interface GoldenSpiralOptions {
@@ -32,18 +33,22 @@ const SPIRAL_CANONICAL_WIDTH = PHI;
 function formatNumber(value: number): string {
   const rounded = Math.round(value * 1_000_000) / 1_000_000;
   const normalized = Object.is(rounded, -0) ? 0 : rounded;
+
   return normalized.toFixed(6).replace(/\.?0+$/, '');
 }
 
 /** Convert an aspect ratio string such as "4:3" into W/H. Throws on invalid or "any". */
 export function aspectRatio(aspect: string): number {
   const match = /^\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*$/.exec(aspect);
+
   if (!match) throw new Error(`Invalid aspect ratio: ${String(aspect)}`);
   const width = Number(match[1]);
   const height = Number(match[2]);
+
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
     throw new Error(`Invalid aspect ratio: ${String(aspect)}`);
   }
+
   return width / height;
 }
 
@@ -52,7 +57,9 @@ export function goldenTriangleFeet(aspect: number): [Point, Point] {
   if (!Number.isFinite(aspect) || aspect <= 0) {
     throw new Error(`Invalid aspect value: ${String(aspect)}`);
   }
+
   const t = (aspect * aspect) / (aspect * aspect + 1);
+
   return [
     { x: t, y: t },
     { x: 1 - t, y: 1 - t },
@@ -69,8 +76,10 @@ function canonicalSpiralArcs(): SpiralArc[] {
   for (let i = 0; i < 12; i += 1) {
     const w = x1 - x0;
     const h = y1 - y0;
+
     if (w <= 1e-7 || h <= 1e-7) break;
     const s = Math.min(w, h);
+
     if (s < 0.004) break;
 
     let center: Point;
@@ -104,6 +113,7 @@ function canonicalSpiralArcs(): SpiralArc[] {
     const uy = start.y - center.y;
     const vx = end.x - center.x;
     const vy = end.y - center.y;
+
     const mid: Point = {
       x: center.x + (ux + vx) / Math.SQRT2,
       y: center.y + (uy + vy) / Math.SQRT2,
@@ -115,6 +125,7 @@ function canonicalSpiralArcs(): SpiralArc[] {
       end: { x: end.x / SPIRAL_CANONICAL_WIDTH, y: end.y },
     });
   }
+
   return arcs;
 }
 
@@ -135,11 +146,13 @@ function cornerTransform(point: Point, corner: SpiralCorner): Point {
 
 function chiralityTransform(point: Point, corner: SpiralCorner): Point {
   if (corner === 'tr' || corner === 'bl') return { x: 1 - point.y, y: 1 - point.x };
+
   return { x: point.y, y: point.x };
 }
 
 function spiralTransform(point: Point, corner: SpiralCorner, chirality: SpiralChirality): Point {
   const mirrored = cornerTransform(point, corner);
+
   return chirality === -1 ? chiralityTransform(mirrored, corner) : mirrored;
 }
 
@@ -151,6 +164,7 @@ interface Circle {
 
 function circleThroughPoints(a: Point, b: Point, c: Point): Circle | null {
   const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+
   if (Math.abs(d) < 1e-9) return null;
   const a2 = a.x * a.x + a.y * a.y;
   const b2 = b.x * b.x + b.y * b.y;
@@ -158,7 +172,9 @@ function circleThroughPoints(a: Point, b: Point, c: Point): Circle | null {
   const cx = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d;
   const cy = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
   const r = Math.hypot(a.x - cx, a.y - cy);
+
   if (!Number.isFinite(r) || r <= 0) return null;
+
   return { cx, cy, r };
 }
 
@@ -174,12 +190,14 @@ export function goldenSpiralGeometry(
   if (!Number.isFinite(aspect) || aspect <= 0) {
     throw new Error(`Invalid aspect value: ${String(aspect)}`);
   }
+
   const corner = opts.corner ?? 'tr';
   const chirality = opts.chirality ?? 1;
   const frameWidth = PIXEL_WIDTH;
   const frameHeight = PIXEL_WIDTH / aspect;
 
   const paths: string[] = [];
+
   for (const arc of CANONICAL_ARCS) {
     const startNorm = spiralTransform(arc.start, corner, chirality);
     const midNorm = spiralTransform(arc.mid, corner, chirality);
@@ -190,13 +208,16 @@ export function goldenSpiralGeometry(
     const endPx = { x: endNorm.x * frameWidth, y: endNorm.y * frameHeight };
 
     const circle = circleThroughPoints(startPx, midPx, endPx);
+
     if (!circle) continue;
 
     const rx = circle.r / frameWidth;
     const ry = circle.r / frameHeight;
+
     const cross =
       (startPx.x - circle.cx) * (endPx.y - circle.cy) -
       (startPx.y - circle.cy) * (endPx.x - circle.cx);
+
     const sweep = cross > 0 ? 1 : 0;
 
     paths.push(
@@ -208,6 +229,7 @@ export function goldenSpiralGeometry(
 
   const baseEye: Point = { x: 1 - SPIRAL_EYE_OFFSET, y: SPIRAL_EYE_OFFSET };
   const eye = spiralTransform(baseEye, corner, chirality);
+
   return { paths, eye };
 }
 
@@ -219,6 +241,7 @@ export interface BuiltGeometry {
 export function buildGoldenTriangle(aspect: number): BuiltGeometry {
   const [footA, footB] = goldenTriangleFeet(aspect);
   const t = footA.x;
+
   const subject: Point =
     t >= 0.5 ? { x: (1 + t) / 3, y: t / 3 } : { x: (2 + t) / 3, y: (1 + t) / 3 };
 
@@ -269,6 +292,7 @@ export function buildGoldenSpiral(
   opts: GoldenSpiralOptions = {},
 ): BuiltGeometry & { eye: Point } {
   const geometry = goldenSpiralGeometry(aspect, opts);
+
   return {
     eye: geometry.eye,
     layers: geometry.paths.map((d) => ({
@@ -292,16 +316,19 @@ export function buildGoldenSpiral(
 function effectiveAspectFor(template: OverlayTemplate, outputAspect: string): string {
   try {
     aspectRatio(outputAspect);
+
     return outputAspect;
   } catch {
     if (template.aspect !== 'any') {
       try {
         aspectRatio(template.aspect);
+
         return template.aspect;
       } catch {
         return '1:1';
       }
     }
+
     return '1:1';
   }
 }
@@ -333,9 +360,12 @@ export function resolveOverlay(template: OverlayTemplate, outputAspect: string):
 
   let tip = template.tip;
   const variant = template.aspectVariants?.[effectiveAspect];
+
   if (variant) {
     if (variant.layers !== undefined) layers = variant.layers;
+
     if (variant.spots !== undefined) spots = variant.spots;
+
     if (variant.tip !== undefined) tip = variant.tip;
   }
 

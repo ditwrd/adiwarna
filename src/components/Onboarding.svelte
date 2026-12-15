@@ -38,6 +38,7 @@
 
   function handleNext() {
     onNext();
+
     if (!isLast) step += 1;
   }
 

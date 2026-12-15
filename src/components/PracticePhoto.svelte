@@ -28,9 +28,11 @@
   const imageAspectString = $derived(
     imageWidth > 0 && imageHeight > 0 ? `${imageWidth}:${imageHeight}` : '',
   );
+
   const imageAspectValue = $derived(
     imageWidth > 0 && imageHeight > 0 ? imageWidth / imageHeight : 4 / 3,
   );
+
   const overlaySvg = $derived(
     activeTemplate && imageAspectString
       ? renderOverlaySvg(activeTemplate, { aspect: imageAspectString, showSpots: true })
@@ -44,6 +46,7 @@
       } catch {
         // Ignore object URL revoke failures.
       }
+
       imageUrl = '';
     }
   }
@@ -57,19 +60,23 @@
     const hasImage = Boolean(imageUrl);
     const stage = stageEl;
     const frame = frameEl;
+
     if (!hasImage || !stage || !frame) return;
 
     const layout = () => {
       const rect = stage.getBoundingClientRect();
       const maxW = rect.width;
       const maxH = rect.height;
+
       if (!(maxW > 0 && maxH > 0) || !(ratio > 0)) return;
       let width = maxW;
       let height = maxW / ratio;
+
       if (height > maxH) {
         height = maxH;
         width = maxH * ratio;
       }
+
       frame.style.setProperty('--frame-width', `${Math.floor(width)}px`);
       frame.style.setProperty('--frame-height', `${Math.floor(height)}px`);
     };
@@ -78,6 +85,7 @@
     const observer = new ResizeObserver(layout);
     observer.observe(stage);
     window.addEventListener('resize', layout);
+
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', layout);
@@ -85,18 +93,22 @@
   });
 
   async function decodeImage(file: File): Promise<{ width: number; height: number }> {
-    if (typeof createImageBitmap === 'function') {
-      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    if ('createImageBitmap' in globalThis && globalThis.createImageBitmap) {
+      const bitmap = await globalThis.createImageBitmap(file, { imageOrientation: 'from-image' });
       const dims = { width: bitmap.width, height: bitmap.height };
+
       try {
         bitmap.close();
       } catch {
         // Ignore close failures.
       }
+
       if (dims.width > 0 && dims.height > 0) return dims;
       throw new Error('Image has no dimensions.');
     }
+
     const url = URL.createObjectURL(file);
+
     try {
       const img = new Image();
       await new Promise<void>((resolve, reject) => {
@@ -104,9 +116,11 @@
         img.addEventListener('error', () => reject(new Error('decode')), { once: true });
         img.src = url;
       });
+
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
         return { width: img.naturalWidth, height: img.naturalHeight };
       }
+
       throw new Error('Image has no dimensions.');
     } finally {
       URL.revokeObjectURL(url);
@@ -116,6 +130,7 @@
   async function loadFile(file: File) {
     errorMessage = '';
     loading = true;
+
     try {
       const dims = await decodeImage(file);
       clearImageUrl();
@@ -130,9 +145,11 @@
   }
 
   async function handleFileChange(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    const input = event.currentTarget;
     const file = input.files?.[0];
     input.value = '';
+
     if (file) await loadFile(file);
   }
 
@@ -149,11 +166,14 @@
     const currentIndex = templates.findIndex((item) => item.id === selectedId);
     const nextIndex = (currentIndex + delta + templates.length) % templates.length;
     const next = templates[nextIndex];
+
     if (next) selectedId = next.id;
   }
 
   function handleSelectChange(event: Event) {
-    const value = (event.currentTarget as HTMLSelectElement).value;
+    if (!(event.currentTarget instanceof HTMLSelectElement)) return;
+    const value = event.currentTarget.value;
+
     if (getTemplate(value)) selectedId = value;
   }
 </script>

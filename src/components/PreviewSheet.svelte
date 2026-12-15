@@ -47,11 +47,13 @@
 
   async function handleShare() {
     const result = await shareFile(file);
+
     if (result === 'shared') {
       onToast('Photo shared.');
     } else if (result === 'unsupported') {
       onToast('Sharing is not supported on this browser. Save the photo instead.');
     }
+
     void requestPersistentStorage();
   }
 
@@ -59,6 +61,7 @@
     if (keeping) return;
     keeping = true;
     galleryError = '';
+
     try {
       await addGalleryPhoto({
         blob: preview.blob,

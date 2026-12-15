@@ -1,9 +1,29 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { ExtendedTrackCapabilities } from '../../src/lib/camera/capabilities';
 
 const icon192Path = path.resolve(import.meta.dirname, '../../public/icons/icon-192.png');
 const SETTINGS_KEY = 'adiwarna.settings.v1';
+
+const ajv = new Ajv2020({ allErrors: true, strict: false });
+
+interface StoredSettingsSnapshot {
+  templateId: string;
+  opacity: number;
+}
+
+const validateStoredSettings = ajv.compile<StoredSettingsSnapshot>({
+  type: 'object',
+  properties: {
+    templateId: { type: 'string' },
+    opacity: { type: 'number' },
+  },
+  required: ['templateId', 'opacity'],
+});
+
+type CapabilityRange = NonNullable<ExtendedTrackCapabilities['zoom']>;
 
 type TemplateCategory = 'classic' | 'modern' | 'fun';
 
@@ -12,6 +32,11 @@ interface TemplateInfo {
   name: string;
   category: TemplateCategory;
   tip: string;
+}
+
+interface ViewBox {
+  width: number;
+  height: number;
 }
 
 const TEMPLATES: readonly TemplateInfo[] = [
@@ -145,25 +170,48 @@ const TEMPLATES: readonly TemplateInfo[] = [
 
 function templateInfo(id: string): TemplateInfo {
   const found = TEMPLATES.find((template) => template.id === id);
+
   if (!found) throw new Error(`Unknown template fixture: ${id}`);
+
   return found;
+}
+
+async function readStoredSettings(page: Page): Promise<StoredSettingsSnapshot | null> {
+  const raw = await page.evaluate((key) => localStorage.getItem(key), SETTINGS_KEY);
+
+  if (!raw) return null;
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+
+  return validateStoredSettings(parsed) ? parsed : null;
 }
 
 async function dismissOnboardingIfPresent(page: Page): Promise<void> {
   const allow = page.getByTestId('allow-camera');
   const onboarding = page.getByTestId('onboarding');
+
   if (!(await onboarding.isVisible().catch(() => false))) {
     await expect(allow).toBeVisible();
   }
+
   if (await onboarding.isVisible().catch(() => false)) {
     const skip = page.getByTestId('onboarding-skip');
+
     if (await skip.isVisible().catch(() => false)) {
       await skip.click();
     } else {
       await page.getByTestId('onboarding-done').click();
     }
+
     await expect(onboarding).toBeHidden();
   }
+
   await expect(allow).toBeVisible();
 }
 
@@ -179,13 +227,9 @@ async function waitForVideoReady(page: Page): Promise<void> {
     .poll(
       async () =>
         video.evaluate((el) => {
-          const element = el as HTMLVideoElement;
-          return (
-            element.readyState >= 2 &&
-            element.videoWidth > 0 &&
-            element.videoHeight > 0 &&
-            !element.paused
-          );
+          if (!(el instanceof HTMLVideoElement)) return false;
+
+          return el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0 && !el.paused;
         }),
       { timeout: 20_000, message: 'fake camera video should deliver frames' },
     )
@@ -201,9 +245,11 @@ async function startCamera(page: Page): Promise<void> {
 
 async function chooseTemplate(page: Page, info: TemplateInfo): Promise<void> {
   const picker = page.getByTestId('template-picker');
+
   if (!(await picker.isVisible().catch(() => false))) {
     await page.getByTestId('template-chip').click();
   }
+
   await expect(picker).toBeVisible();
   await page.getByTestId(`template-tab-${info.category}`).click();
   const card = page.getByTestId(`template-card-${info.id}`);
@@ -212,9 +258,11 @@ async function chooseTemplate(page: Page, info: TemplateInfo): Promise<void> {
   await expect(
     page.getByTestId('overlay').locator(`svg[data-template="${info.id}"]`).first(),
   ).toBeVisible();
+
   if (await picker.isVisible().catch(() => false)) {
     await page.keyboard.press('Escape');
   }
+
   await expect(picker).toBeHidden();
 }
 
@@ -228,6 +276,7 @@ async function captureAndWaitForPreview(page: Page): Promise<Locator> {
       async () =>
         image.evaluate((el) => {
           const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+
           return (
             !!img &&
             img.complete &&
@@ -239,11 +288,15 @@ async function captureAndWaitForPreview(page: Page): Promise<Locator> {
       { message: 'preview image should be a decoded blob image' },
     )
     .toBe(true);
+
   const src = await image.evaluate((el) => {
     const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+
     return img?.src ?? '';
   });
+
   expect(src.startsWith('blob:')).toBe(true);
+
   return image;
 }
 
@@ -254,62 +307,77 @@ async function decodedImageInfo(image: Locator): Promise<{
 }> {
   return image.evaluate((el) => {
     const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+
     if (!img) throw new Error('Preview image element missing');
     const canvas = document.createElement('canvas');
     canvas.width = img.naturalWidth;
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext('2d');
+
     if (!ctx) throw new Error('2D context unavailable');
     ctx.drawImage(img, 0, 0);
+
     const sample = ctx.getImageData(
       Math.floor(canvas.width / 2),
       Math.floor(canvas.height / 2),
       1,
       1,
     ).data;
+
     return { width: canvas.width, height: canvas.height, pixel: Array.from(sample) };
   });
 }
 
 async function openControls(page: Page): Promise<void> {
   const sheet = page.getByTestId('controls-sheet');
+
   if (!(await sheet.isVisible().catch(() => false))) {
     await page.getByTestId('controls-toggle').click();
   }
+
   await expect(sheet).toBeVisible();
 }
 
 async function closeControls(page: Page): Promise<void> {
   const sheet = page.getByTestId('controls-sheet');
+
   if (!(await sheet.isVisible().catch(() => false))) return;
   const close = page.locator('[data-testid="close-sheet"]:visible').first();
+
   if ((await close.count()) > 0) {
     await close.click();
   } else {
     await page.keyboard.press('Escape');
   }
+
   if (await sheet.isVisible().catch(() => false)) {
     await page.getByTestId('controls-toggle').click();
   }
+
   await expect(sheet).toBeHidden();
 }
 
 async function readOverlayOpacity(page: Page): Promise<number> {
   return page.getByTestId('overlay').evaluate((el) => {
     const nodes = [el, el.querySelector('svg')].filter((node): node is Element => node !== null);
+
     const opacities = nodes.map((node) => {
       const raw = getComputedStyle(node).opacity;
       const value = Number.parseFloat(raw);
+
       return Number.isFinite(value) ? value : 1;
     });
+
     return Math.min(...opacities);
   });
 }
 
 async function setRangeValue(locator: Locator, value: string): Promise<void> {
   await locator.evaluate((el, next) => {
-    const input = el as HTMLInputElement;
+    if (!(el instanceof HTMLInputElement)) throw new Error('Expected an HTMLInputElement');
+    const input = el;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+
     if (setter) setter.call(input, next);
     else input.value = next;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -320,11 +388,15 @@ async function setRangeValue(locator: Locator, value: string): Promise<void> {
 async function toggleIsOn(locator: Locator): Promise<boolean> {
   return locator.evaluate((el) => {
     const ariaPressed = el.getAttribute('aria-pressed');
+
     if (ariaPressed !== null) return ariaPressed === 'true';
     const ariaChecked = el.getAttribute('aria-checked');
+
     if (ariaChecked !== null) return ariaChecked === 'true';
+
     if (el instanceof HTMLInputElement) return el.checked;
     const dataState = el.getAttribute('data-state');
+
     return dataState === 'on' || dataState === 'checked' || dataState === 'true';
   });
 }
@@ -333,10 +405,11 @@ async function setToggle(locator: Locator, on: boolean): Promise<void> {
   if ((await toggleIsOn(locator)) !== on) {
     await locator.click();
   }
+
   await expect.poll(() => toggleIsOn(locator)).toBe(on);
 }
 
-function parseViewBox(raw: string | null): { width: number; height: number } {
+function parseViewBox(raw: string | null): ViewBox {
   expect(raw).toBeTruthy();
   const parts = (raw ?? '').trim().split(/\s+/).map(Number);
   expect(parts).toHaveLength(4);
@@ -345,6 +418,7 @@ function parseViewBox(raw: string | null): { width: number; height: number } {
   expect(minY).toBe(0);
   expect(width).toBeGreaterThan(0);
   expect(height).toBeGreaterThan(0);
+
   return { width: width ?? 0, height: height ?? 0 };
 }
 
@@ -360,9 +434,11 @@ test.describe('Adiwarna camera flow', () => {
     await expect(
       page.getByTestId('overlay').locator('svg[data-template="rule-of-thirds"]'),
     ).toBeVisible();
+
     if (await picker.isVisible().catch(() => false)) {
       await page.keyboard.press('Escape');
     }
+
     await expect(picker).toBeHidden();
 
     const overlay = page.getByTestId('overlay');
@@ -380,6 +456,7 @@ test.describe('Adiwarna camera flow', () => {
 
     const lines = svg.locator('line');
     expect(await lines.count()).toBeGreaterThanOrEqual(4);
+
     const lineData = await lines.evaluateAll((nodes) =>
       nodes.map((node) => ({
         x1: Number(node.getAttribute('x1')),
@@ -389,15 +466,19 @@ test.describe('Adiwarna camera flow', () => {
         vectorEffect: node.getAttribute('vector-effect'),
       })),
     );
+
     for (const line of lineData) {
       expect(line.vectorEffect).toBe('non-scaling-stroke');
     }
+
     const verticals = lineData.filter(
       (line) => Math.abs(line.x1 - line.x2) < 0.01 && Math.abs(line.y1 - line.y2) > 1,
     );
+
     const horizontals = lineData.filter(
       (line) => Math.abs(line.y1 - line.y2) < 0.01 && Math.abs(line.x1 - line.x2) > 1,
     );
+
     expect(verticals.some((line) => Math.abs(line.x1 - box.width / 3) < 0.5)).toBe(true);
     expect(verticals.some((line) => Math.abs(line.x1 - (box.width * 2) / 3) < 0.5)).toBe(true);
     expect(horizontals.some((line) => Math.abs(line.y1 - box.height / 3) < 0.5)).toBe(true);
@@ -426,20 +507,22 @@ test.describe('Adiwarna camera flow', () => {
 
     const canShare = await page.evaluate(() => {
       try {
-        const nav = navigator as Navigator & {
-          share?: (data: { files: File[]; title?: string }) => Promise<void>;
-          canShare?: (data: { files: File[] }) => boolean;
-        };
-        if (typeof nav.share !== 'function' || typeof nav.canShare !== 'function') return false;
+        if (typeof navigator.share === 'undefined' || typeof navigator.canShare === 'undefined') {
+          return false;
+        }
+
         const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'photo.jpg', {
           type: 'image/jpeg',
         });
-        return nav.canShare({ files: [file] }) === true;
+
+        return navigator.canShare({ files: [file] }) === true;
       } catch {
         return false;
       }
     });
+
     const shareButton = page.getByTestId('share-photo');
+
     if (canShare) {
       await expect(shareButton).toBeVisible();
     } else {
@@ -452,6 +535,7 @@ test.describe('Adiwarna camera flow', () => {
     expect(download.suggestedFilename()).toMatch(/\.jpg$/i);
     const downloadedPath = await download.path();
     expect(downloadedPath).toBeTruthy();
+
     if (!downloadedPath) throw new Error('Download path missing');
     const bytes = await readFile(downloadedPath);
     expect(bytes.length).toBeGreaterThan(100);
@@ -469,6 +553,7 @@ test.describe('Adiwarna camera flow', () => {
     await startCamera(page);
 
     let previousTip = '';
+
     for (const info of TEMPLATES) {
       await chooseTemplate(page, info);
       await expect(page.getByTestId('template-chip')).toContainText(info.name);
@@ -477,6 +562,7 @@ test.describe('Adiwarna camera flow', () => {
         .poll(
           async () => {
             const value = ((await tipLocator.textContent()) ?? '').trim();
+
             return value.length > 0 && value !== previousTip;
           },
           { message: `template tip should update for ${info.id}` },
@@ -521,11 +607,15 @@ test.describe('Adiwarna camera flow', () => {
 
     const previewImage = await captureAndWaitForPreview(page);
     await expect(page.getByTestId('burn-disclosure')).toBeVisible();
+
     const dims = await previewImage.evaluate((el) => {
       const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+
       if (!img) throw new Error('Preview image element missing');
+
       return { width: img.naturalWidth, height: img.naturalHeight };
     });
+
     expect(dims.width).toBeGreaterThan(0);
     expect(dims.height).toBeGreaterThan(0);
     const ratio = dims.width / dims.height;
@@ -533,46 +623,57 @@ test.describe('Adiwarna camera flow', () => {
 
     const energy = await previewImage.evaluate((el) => {
       const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+
       if (!img) throw new Error('Preview image element missing');
       const canvas = document.createElement('canvas');
       canvas.width = img.naturalWidth;
       canvas.height = img.naturalHeight;
       const ctx = canvas.getContext('2d');
+
       if (!ctx) throw new Error('2D context unavailable');
       ctx.drawImage(img, 0, 0);
       const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
       const luminance = (x: number, y: number): number => {
         const idx = (y * width + x) * 4;
+
         return (
           0.2126 * (data[idx] ?? 0) + 0.7152 * (data[idx + 1] ?? 0) + 0.0722 * (data[idx + 2] ?? 0)
         );
       };
+
       const columnMean = (y: number, start: number, end: number): number => {
         let total = 0;
         let count = 0;
+
         for (let x = start; x <= end; x += 1) {
           if (x < 0 || x >= width) continue;
           total += luminance(x, y);
           count += 1;
         }
+
         return count > 0 ? total / count : 0;
       };
+
       const bandEnergy = (fraction: number): number => {
         const center = Math.round(width * fraction);
         const half = Math.max(1, Math.round(width * 0.004));
         const offset = Math.max(4, Math.round(width * 0.03));
         let total = 0;
+
         for (let y = 0; y < height; y += 1) {
           const centerMean = columnMean(y, center - half, center + half);
           const leftMean = columnMean(y, center - offset - half, center - offset + half);
           const rightMean = columnMean(y, center + offset - half, center + offset + half);
           total += Math.abs(centerMean - (leftMean + rightMean) / 2);
         }
+
         return total / height;
       };
+
       return { line: bandEnergy(1 / 3), control: bandEnergy(0.45), width, height };
     });
+
     expect(energy.width).toBeGreaterThan(0);
     expect(energy.height).toBeGreaterThan(0);
     expect(energy.line).toBeGreaterThan(3);
@@ -598,38 +699,11 @@ test.describe('Adiwarna camera flow', () => {
 
     await chooseTemplate(page, templateInfo('rule-of-thirds'));
     await expect
-      .poll(async () =>
-        page.evaluate((key) => {
-          const raw = localStorage.getItem(key);
-          if (!raw) return null;
-          try {
-            const parsed: unknown = JSON.parse(raw);
-            if (!parsed || typeof parsed !== 'object' || !('templateId' in parsed)) return null;
-            return typeof parsed.templateId === 'string' ? parsed.templateId : null;
-          } catch {
-            return null;
-          }
-        }, SETTINGS_KEY),
-      )
+      .poll(async () => (await readStoredSettings(page))?.templateId)
       .toBe('rule-of-thirds');
 
-    const stored = await page.evaluate((key) => {
-      const raw = localStorage.getItem(key);
-      if (!raw) return null;
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object') return null;
-        const templateId =
-          'templateId' in parsed && typeof parsed.templateId === 'string'
-            ? parsed.templateId
-            : null;
-        const opacity =
-          'opacity' in parsed && typeof parsed.opacity === 'number' ? parsed.opacity : null;
-        return { templateId, opacity };
-      } catch {
-        return null;
-      }
-    }, SETTINGS_KEY);
+    const stored = await readStoredSettings(page);
+
     expect(stored?.templateId).toBe('rule-of-thirds');
     expect(stored?.opacity ?? 0).toBeCloseTo(0.8, 1);
 
@@ -655,29 +729,32 @@ test.describe('Adiwarna camera flow', () => {
 
     const caps = await page.evaluate(() => {
       // oxlint-disable-next-line unicorn/consistent-function-scoping -- serialized into the browser
-      const read = (value: unknown, key: string): unknown => {
-        if (!value || typeof value !== 'object') return undefined;
-        return Object.getOwnPropertyDescriptor(value, key)?.value;
+      const hasRange = (range: CapabilityRange | undefined): boolean => {
+        if (!range) return false;
+        const { min, max } = range;
+
+        if (min === undefined || max === undefined) return false;
+
+        return Number.isFinite(min) && Number.isFinite(max) && max > min;
       };
-      const hasRange = (value: unknown): boolean => {
-        const min = read(value, 'min');
-        const max = read(value, 'max');
-        return typeof min === 'number' && typeof max === 'number' && max > min;
-      };
+
       const video = document.querySelector('[data-testid="viewfinder-video"]');
       const element = video instanceof HTMLVideoElement ? video : null;
       const stream = element?.srcObject instanceof MediaStream ? element.srcObject : null;
       const track = stream?.getVideoTracks()[0] ?? null;
-      const raw: unknown =
-        track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
+      const capabilities = track && 'getCapabilities' in track ? track.getCapabilities() : null;
+      // SAFETY: getCapabilities() returns the browser's extended capability dictionary; hasRange validates ranges and torch is compared strictly to true.
+      const extended = capabilities as ExtendedTrackCapabilities | null;
+
       return {
-        torch: read(raw, 'torch') === true,
-        zoom: hasRange(read(raw, 'zoom')),
-        exposure: hasRange(read(raw, 'exposureCompensation')),
+        torch: extended?.torch === true,
+        zoom: hasRange(extended?.zoom),
+        exposure: hasRange(extended?.exposureCompensation),
       };
     });
 
     const torch = page.getByTestId('torch-toggle');
+
     if (caps.torch) {
       await expect(torch).toBeVisible();
       await expect(torch).toBeEnabled();
@@ -686,6 +763,7 @@ test.describe('Adiwarna camera flow', () => {
     }
 
     const exposure = page.getByTestId('exposure-slider');
+
     if (caps.exposure) {
       await expect(exposure).toBeVisible();
       await expect(exposure).toBeEnabled();
@@ -694,6 +772,7 @@ test.describe('Adiwarna camera flow', () => {
     }
 
     const zoom = page.getByTestId('zoom-slider');
+
     if (await zoom.isVisible().catch(() => false)) {
       await expect(zoom).toBeEnabled();
     }
@@ -705,21 +784,26 @@ test.describe('Adiwarna camera flow', () => {
     await page.getByTestId('text-guide-button').click();
     const textGuide = page.getByTestId('text-guide');
     await expect(textGuide).toBeVisible();
+
     for (const info of TEMPLATES) {
       await expect(textGuide).toContainText(info.name);
       await expect(textGuide).toContainText(info.tip);
     }
+
     const guideClose = page.locator('[data-testid="close-sheet"]:visible').first();
+
     if ((await guideClose.count()) > 0) {
       await guideClose.click();
     } else {
       await page.keyboard.press('Escape');
     }
+
     await expect(textGuide).toBeHidden();
     await expect(page.getByTestId('allow-camera')).toBeVisible();
 
     await expect(page.getByTestId('practice-photo-button')).toBeVisible();
     const input = page.getByTestId('practice-photo-input');
+
     if ((await input.count()) > 0) {
       const accept = (await input.getAttribute('accept')) ?? '';
       expect(accept).toContain('image');
@@ -737,6 +821,7 @@ test.describe('Adiwarna camera flow', () => {
       .poll(async () =>
         practiceImage.evaluate((el) => {
           const img = el instanceof HTMLImageElement ? el : el.querySelector('img');
+
           return !!img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0;
         }),
       )
@@ -768,17 +853,21 @@ test.describe('Adiwarna camera flow', () => {
 
     await page.evaluate(() => {
       const active = document.activeElement;
+
       if (active instanceof HTMLElement) active.blur();
     });
     const allow = page.getByTestId('allow-camera');
     let reachedAllow = false;
+
     for (let index = 0; index < 25; index += 1) {
       await page.keyboard.press('Tab');
+
       if (await allow.evaluate((el) => el === document.activeElement)) {
         reachedAllow = true;
         break;
       }
     }
+
     expect(reachedAllow).toBe(true);
     await expect(allow).toBeFocused();
     await page.keyboard.press('Enter');
@@ -788,9 +877,11 @@ test.describe('Adiwarna camera flow', () => {
     const unnamedButtons = await page.evaluate(() => {
       const buttons = Array.from(document.querySelectorAll('button'));
       const missing: string[] = [];
+
       for (const button of buttons) {
         const style = getComputedStyle(button);
         const rect = button.getBoundingClientRect();
+
         if (
           style.display === 'none' ||
           style.visibility === 'hidden' ||
@@ -799,10 +890,12 @@ test.describe('Adiwarna camera flow', () => {
         ) {
           continue;
         }
+
         const ariaLabel = (button.getAttribute('aria-label') ?? '').trim();
         const text = (button.textContent ?? '').trim();
         const title = (button.getAttribute('title') ?? '').trim();
         const labelledBy = (button.getAttribute('aria-labelledby') ?? '').trim();
+
         const labelledText = labelledBy
           ? labelledBy
               .split(/\s+/)
@@ -810,30 +903,38 @@ test.describe('Adiwarna camera flow', () => {
               .join(' ')
               .trim()
           : '';
+
         const imageAlt = (button.querySelector('img[alt]')?.getAttribute('alt') ?? '').trim();
         const name = ariaLabel || labelledText || text || title || imageAlt;
+
         if (!name) {
           missing.push(button.getAttribute('data-testid') ?? button.outerHTML.slice(0, 80));
         }
       }
+
       return missing;
     });
+
     expect(unnamedButtons).toEqual([]);
 
     const shutter = page.getByTestId('shutter');
     await expect(shutter).toHaveAccessibleName(/take photo/i);
     await page.evaluate(() => {
       const active = document.activeElement;
+
       if (active instanceof HTMLElement) active.blur();
     });
     let reachedShutter = false;
+
     for (let index = 0; index < 40; index += 1) {
       await page.keyboard.press('Tab');
+
       if (await shutter.evaluate((el) => el === document.activeElement)) {
         reachedShutter = true;
         break;
       }
     }
+
     expect(reachedShutter).toBe(true);
     await expect(shutter).toBeFocused();
     await page.keyboard.press('Enter');

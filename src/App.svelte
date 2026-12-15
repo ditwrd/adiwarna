@@ -11,7 +11,6 @@
   import GallerySheet from './components/GallerySheet.svelte';
 
   import { templates, getTemplate } from './templates';
-  import { OUTPUT_ASPECTS } from './lib/overlay/types';
   import type { OutputAspect, OverlayTemplate } from './lib/overlay/types';
   import { aspectRatio } from './lib/overlay/geometry';
   import { renderOverlaySvg } from './lib/overlay/render-svg';
@@ -48,14 +47,16 @@
   import { captureFrame } from './lib/camera/capture';
   import { attemptTapToFocus } from './lib/camera/focus';
 
-  import { loadSettings, resetSettings, saveSettings } from './lib/storage/settings';
+  import { isOutputAspect, loadSettings, resetSettings, saveSettings } from './lib/storage/settings';
   import type { Settings } from './lib/storage/settings';
   import { isGalleryAvailable } from './lib/storage/gallery';
   import { initPwa } from './lib/pwa';
   import type { PwaController } from './lib/pwa';
 
   type Mode = 'idle' | 'camera' | 'error';
+
   type AltView = 'none' | 'text-guide' | 'practice';
+
   type StopReason = 'user' | 'hidden' | 'pagehide' | 'update' | 'navigate' | 'teardown';
 
   interface ErrorState {
@@ -142,10 +143,13 @@
 
   function loadInitialSettings(): Settings {
     const loaded = loadSettings();
+
     if (!getTemplate(loaded.templateId)) {
       const fallback = templates[0];
+
       if (fallback) loaded.templateId = fallback.id;
     }
+
     return loaded;
   }
 
@@ -211,6 +215,7 @@
 
   function aspectNumber(aspect: OutputAspect, fallback: number): number {
     if (aspect === 'auto') return fallback;
+
     try {
       return aspectRatio(aspect);
     } catch {
@@ -219,6 +224,7 @@
   }
 
   const effectiveNumericAspect = $derived(aspectNumber(settings.aspect, videoAspect));
+
   const effectiveAspectString = $derived(
     settings.aspect === 'auto'
       ? videoSize.width > 0 && videoSize.height > 0
@@ -226,6 +232,7 @@
         : '4:3'
       : settings.aspect,
   );
+
   const usingDigitalZoom = $derived(!(caps.zoom && zoomRange !== null));
   const showFlip = $derived(videoInputCount === null || videoInputCount >= 2);
 
@@ -244,6 +251,7 @@
 
   function showToast(message: string, ms = 3200) {
     toastMessage = message;
+
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toastMessage = '';
@@ -330,8 +338,10 @@
 
   function closePreview() {
     const current = preview;
+
     if (!current) return;
     preview = null;
+
     try {
       URL.revokeObjectURL(current.url);
     } catch {
@@ -358,16 +368,19 @@
     const width = dims.width > 0 ? dims.width : (read.width ?? 0);
     const height = dims.height > 0 ? dims.height : (read.height ?? 0);
     const resolution = width > 0 && height > 0 ? `${width}x${height}` : 'Unknown';
+
     const initialZoom =
       zoom !== null
-        ? typeof read.zoom === 'number'
+        ? read.zoom !== undefined
           ? clampZoom(read.zoom, zoom)
           : zoom.min
         : 1;
+
     const initialExposure =
-      exposure !== null && typeof read.exposureCompensation === 'number'
+      exposure !== null && read.exposureCompensation !== undefined
         ? read.exposureCompensation
         : 0;
+
     return {
       caps: derived,
       trackCaps: rawCaps,
@@ -399,11 +412,15 @@
   async function refreshVideoInputCount(token: number) {
     try {
       const devices = await navigator.mediaDevices?.enumerateDevices?.();
+
       if (token !== cameraToken) return;
+
       if (!devices) {
         videoInputCount = null;
+
         return;
       }
+
       const count = devices.filter((device) => device.kind === 'videoinput').length;
       videoInputCount = count > 0 ? count : null;
     } catch {
@@ -415,22 +432,28 @@
     cameraToken += 1;
     starting = false;
     const activeTrack = track;
+
     if (activeTrack && torchOn) {
       void applyTorch(activeTrack, false).catch(() => undefined);
     }
+
     if (wakeLock) {
       releaseScreenWakeLock(wakeLock);
       wakeLock = null;
     }
+
     if (cameraStream) stopStream(cameraStream);
+
     if (videoEl) {
       try {
         videoEl.srcObject = null;
       } catch {
         // Ignore srcObject reset failures.
       }
+
       videoEl = null;
     }
+
     cameraStream = null;
     track = null;
     videoSize = { width: 0, height: 0 };
@@ -459,12 +482,14 @@
   async function startCamera() {
     if (starting) return;
     const support = checkCameraSupport();
+
     if (!support.ok) {
       errorState = {
         code: support.reason ?? 'unsupported',
         message: support.message ?? 'Camera is not available on this device.',
       };
       mode = 'error';
+
       return;
     }
 
@@ -475,24 +500,33 @@
 
     try {
       const stream = await openCameraStream(undefined, facingMode);
+
       if (token !== cameraToken) {
         stopStream(stream);
+
         return;
       }
+
       cameraStream = stream;
       mode = 'camera';
       await tick();
       const video = document.querySelector<HTMLVideoElement>('[data-testid="viewfinder-video"]');
+
       if (!video) throw new CameraError('unknown', 'The camera preview could not be prepared.');
       videoEl = video;
       const dims = await waitForVideoReady(video, stream);
+
       if (token !== cameraToken) {
         stopStream(stream);
+
         return;
       }
+
       const videoTrack = stream.getVideoTracks()[0];
+
       if (!videoTrack) throw new CameraError('not-found', 'The camera stream has no video track.');
       const config = await probeTrackConfig(videoTrack, dims);
+
       if (token !== cameraToken) return;
       track = videoTrack;
       videoSize = { width: dims.width, height: dims.height };
@@ -500,39 +534,48 @@
       torchOn = false;
 
       const sentinel = await requestScreenWakeLock();
+
       if (token === cameraToken) {
         if (wakeLock) releaseScreenWakeLock(wakeLock);
         wakeLock = sentinel;
       } else {
         releaseScreenWakeLock(sentinel);
       }
+
       await refreshVideoInputCount(token);
     } catch (error) {
       if (token !== cameraToken) return;
+
       if (cameraStream) stopStream(cameraStream);
       cameraStream = null;
       track = null;
       videoSize = { width: 0, height: 0 };
+
       if (wakeLock) {
         releaseScreenWakeLock(wakeLock);
         wakeLock = null;
       }
+
       if (videoEl) {
         try {
           videoEl.srcObject = null;
         } catch {
           // Ignore srcObject reset failures.
         }
+
         videoEl = null;
       }
+
       mode = 'error';
       const code = error instanceof CameraError ? error.code : classifyCameraError(error);
+
       const message =
         error instanceof CameraError
           ? error.message
           : error instanceof Error && error.message
             ? error.message
             : 'The camera could not be opened. Please try again.';
+
       errorState = { code, message };
     } finally {
       starting = false;
@@ -548,20 +591,27 @@
 
     try {
       const newStream = await openCameraStream(undefined, nextFacing);
+
       if (token !== cameraToken || mode !== 'camera') {
         stopStream(newStream);
+
         return;
       }
+
       const video =
         videoEl ?? document.querySelector<HTMLVideoElement>('[data-testid="viewfinder-video"]');
+
       if (!video) {
         stopStream(newStream);
         showToast('Could not switch camera. Try again.');
+
         return;
       }
+
       videoEl = video;
 
       let dims: { width: number; height: number };
+
       try {
         dims = await waitForVideoReady(video, newStream);
       } catch {
@@ -574,21 +624,27 @@
           } catch {
             // Ignore restore failures.
           }
+
           stopStream(newStream);
           showToast('Could not switch camera. Try again.');
         } else {
           stopStream(newStream);
         }
+
         return;
       }
 
       if (token !== cameraToken || mode !== 'camera') {
         stopStream(newStream);
+
         return;
       }
+
       const newTrack = newStream.getVideoTracks()[0];
+
       if (!newTrack) {
         stopStream(newStream);
+
         try {
           if (oldStream) {
             video.srcObject = oldStream;
@@ -597,13 +653,17 @@
         } catch {
           // Ignore restore failures.
         }
+
         showToast('Could not switch camera. Try again.');
+
         return;
       }
 
       const config = await probeTrackConfig(newTrack, dims);
+
       if (token !== cameraToken || mode !== 'camera') {
         stopStream(newStream);
+
         return;
       }
 
@@ -614,6 +674,7 @@
           // Ignore torch release failures.
         }
       }
+
       if (oldStream) stopStream(oldStream);
 
       cameraStream = newStream;
@@ -635,6 +696,7 @@
     const clamped = clampZoom(value, zoomRange);
     nativeZoom = clamped;
     pendingNativeZoom = clamped;
+
     if (!zoomApplyInFlight) void flushNativeZoom();
   }
 
@@ -642,15 +704,19 @@
     if (zoomApplyInFlight) return;
     zoomApplyInFlight = true;
     const token = cameraToken;
+
     try {
       while (pendingNativeZoom !== null) {
         const value = pendingNativeZoom;
         pendingNativeZoom = null;
         const activeTrack = track;
+
         if (!activeTrack || token !== cameraToken) break;
         // oxlint-disable-next-line eslint/no-await-in-loop -- zoom applies must be serialized
         const ok = await applyNativeZoom(activeTrack, value, trackCaps);
+
         if (token !== cameraToken) break;
+
         if (!ok) {
           pendingNativeZoom = null;
           showToast('Zoom is not supported on this camera.');
@@ -659,6 +725,7 @@
       }
     } finally {
       zoomApplyInFlight = false;
+
       if (pendingNativeZoom !== null && token === cameraToken) void flushNativeZoom();
     }
   }
@@ -670,13 +737,18 @@
   function handlePinch(scale: number) {
     if (!Number.isFinite(scale) || scale <= 0) return;
     const target = pinchBase * scale;
+
     if (usingDigitalZoom) {
       digitalZoom = normalizeDigitalZoom(target);
+
       return;
     }
+
     const range = zoomRange;
+
     if (!range) return;
     const clamped = clampZoom(target, range);
+
     if (Math.abs(clamped - nativeZoom) > 1e-4) requestNativeZoom(clamped);
   }
 
@@ -686,21 +758,29 @@
 
   async function handleTapFocus(point: { x: number; y: number }): Promise<boolean> {
     const activeTrack = track;
+
     if (!activeTrack) return false;
     const token = cameraToken;
+
     const trackPoint =
       facingMode === 'user' ? { x: 1 - point.x, y: point.y } : point;
+
     let ok = false;
+
     try {
       ok = await attemptTapToFocus(activeTrack, trackPoint);
     } catch {
       ok = false;
     }
+
     if (token !== cameraToken) return false;
+
     if (!ok) {
       showToast('Tap-to-focus not supported on this browser.');
+
       return false;
     }
+
     return true;
   }
 
@@ -709,12 +789,16 @@
     const video = videoEl;
     const activeTrack = track;
     const template = activeTemplate;
+
     if (!video || !template || video.videoWidth <= 0 || videoSize.width <= 0) {
       showToast('Camera is still starting.');
+
       return;
     }
+
     const token = cameraToken;
     captureBusy = true;
+
     try {
       const burnSvg = settings.burnOverlay
         ? renderOverlaySvg(template, {
@@ -724,6 +808,7 @@
             flipV,
           })
         : null;
+
       const result = await captureFrame(video, activeTrack, {
         aspectRatio: effectiveNumericAspect,
         facingMode,
@@ -731,11 +816,15 @@
         digitalZoom: usingDigitalZoom ? digitalZoom : 1,
         burnOverlaySvg: burnSvg,
       });
+
       const url = URL.createObjectURL(result.blob);
+
       if (token !== cameraToken) {
         URL.revokeObjectURL(url);
+
         return;
       }
+
       closePreview();
       preview = {
         url,
@@ -760,30 +849,38 @@
 
   async function toggleTorch() {
     const activeTrack = track;
+
     if (!activeTrack || !torchSupported) return;
     const token = cameraToken;
     const next = !torchOn;
     const ok = await applyTorch(activeTrack, next);
+
     if (token !== cameraToken) return;
+
     if (!ok) {
       torchSupported = false;
       torchOn = false;
       showToast("This device/browser doesn't expose flash in the web camera");
+
       return;
     }
+
     torchOn = next;
   }
 
   async function setExposure(value: number) {
     const range = exposureRange;
     const activeTrack = track;
+
     if (!activeTrack || !range || !exposureSupported) return;
     const clamped = Math.min(range.max, Math.max(range.min, value));
     exposureEv = clamped;
     const token = cameraToken;
     const seq = ++exposureSeq;
     const ok = await applyExposure(activeTrack, clamped);
+
     if (token !== cameraToken || seq !== exposureSeq) return;
+
     if (!ok) {
       exposureSupported = false;
       showToast("Exposure adjustment isn't supported on this device in the browser.");
@@ -792,9 +889,11 @@
 
   function selectTemplate(template: OverlayTemplate) {
     settings.templateId = template.id;
-    if (template.aspect !== 'any' && (OUTPUT_ASPECTS as readonly string[]).includes(template.aspect)) {
-      settings.aspect = template.aspect as OutputAspect;
+
+    if (template.aspect !== 'any' && isOutputAspect(template.aspect)) {
+      settings.aspect = template.aspect;
     }
+
     flipH = false;
     flipV = false;
     showPicker = false;
@@ -816,10 +915,12 @@
     digitalZoom = 1;
     exposureEv = 0;
     pendingNativeZoom = null;
+
     if (track && caps.zoom && zoomRange) {
       nativeZoom = clampZoom(zoomRange.min, zoomRange);
       void applyNativeZoom(track, nativeZoom).catch(() => undefined);
     }
+
     showToast('Settings reset to defaults.');
   }
 
@@ -843,9 +944,11 @@
   }
 
   function handleEntryPracticeFile(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    const input = event.currentTarget;
     const file = input.files?.[0] ?? null;
     input.value = '';
+
     if (file) openPracticeView(file);
   }
 
@@ -870,6 +973,7 @@
   async function reacquireWakeLock() {
     const token = cameraToken;
     const sentinel = await requestScreenWakeLock();
+
     if (token === cameraToken && mode === 'camera' && !wakeLock) {
       wakeLock = sentinel;
     } else {
@@ -884,30 +988,43 @@
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape') return;
+
     if (showOnboarding) {
       onboardingSkip();
+
       return;
     }
+
     if (preview) {
       void retakePhoto();
+
       return;
     }
+
     if (showPicker) {
       closePicker();
+
       return;
     }
+
     if (showControls) {
       closeControls();
+
       return;
     }
+
     if (showHelp) {
       closeHelp();
+
       return;
     }
+
     if (showGallery) {
       closeGallery();
+
       return;
     }
+
     if (altView !== 'none') {
       altView = 'none';
     }
@@ -928,6 +1045,7 @@
         console.warn('Adiwarna service worker error', error);
       },
     });
+
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -937,6 +1055,7 @@
 
   onDestroy(() => {
     stopCamera('teardown');
+
     if (toastTimer) {
       clearTimeout(toastTimer);
       toastTimer = undefined;

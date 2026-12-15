@@ -38,15 +38,16 @@ describe('template catalog', () => {
   it('contains every expected id in the right category', () => {
     for (const [id, category] of EXPECTED_IDS) {
       const template = getTemplate(id);
-      expect(template, id).toBeDefined();
-      expect(template?.category, id).toBe(category);
+      expect(template).toBeDefined();
+      expect(template?.category).toBe(category);
     }
   });
 
   it('has non-empty categories', () => {
     for (const category of TEMPLATE_CATEGORIES) {
-      expect(getTemplatesByCategory(category).length, category).toBeGreaterThan(0);
+      expect(getTemplatesByCategory(category).length).toBeGreaterThan(0);
     }
+
     expect(getTemplatesByCategory('classic').length).toBe(13);
     expect(getTemplatesByCategory('modern').length).toBe(4);
     expect(getTemplatesByCategory('fun').length).toBe(4);
@@ -54,12 +55,12 @@ describe('template catalog', () => {
 
   it('gives every template non-empty copy, layers, spots, and a short tip', () => {
     for (const template of templates) {
-      expect(template.name.trim().length, template.id).toBeGreaterThan(0);
-      expect(template.description.trim().length, template.id).toBeGreaterThan(0);
-      expect(template.tip.trim().length, template.id).toBeGreaterThan(0);
-      expect(template.tip.length, template.id).toBeLessThanOrEqual(280);
-      expect(template.layers.length, template.id).toBeGreaterThan(0);
-      expect(template.spots.length, template.id).toBeGreaterThan(0);
+      expect(template.name.trim().length).toBeGreaterThan(0);
+      expect(template.description.trim().length).toBeGreaterThan(0);
+      expect(template.tip.trim().length).toBeGreaterThan(0);
+      expect(template.tip.length).toBeLessThanOrEqual(280);
+      expect(template.layers.length).toBeGreaterThan(0);
+      expect(template.spots.length).toBeGreaterThan(0);
     }
   });
 

@@ -28,18 +28,44 @@ export const DEFAULT_SETTINGS: Settings = {
 const MIN_OPACITY = 0.15;
 const MAX_OPACITY = 1;
 
-function isOutputAspect(value: unknown): value is OutputAspect {
-  return typeof value === 'string' && (OUTPUT_ASPECTS as readonly string[]).includes(value);
+interface JsonObject {
+  [key: string]: JsonValue;
 }
 
-function clampOpacity(value: unknown): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
+
+function isStringValue(value: JsonValue | undefined): value is string {
+  return String(value) === value;
+}
+
+function isBooleanValue(value: JsonValue | undefined): value is boolean {
+  return value === true || value === false;
+}
+
+function isFiniteNumber(value: JsonValue | undefined): value is number {
+  const numeric = Number(value);
+
+  return Number.isFinite(numeric) && numeric === value;
+}
+
+function isJsonObject(value: JsonValue): value is JsonObject {
+  return value instanceof Object && !Array.isArray(value);
+}
+
+export function isOutputAspect(value: string): value is OutputAspect {
+  return OUTPUT_ASPECTS.some((aspect) => aspect === value);
+}
+
+function clampOpacity(value: JsonValue | undefined): number | undefined {
+  if (!isFiniteNumber(value)) return undefined;
+
   return Math.min(MAX_OPACITY, Math.max(MIN_OPACITY, value));
 }
 
 function getDefaultStorage(): Storage | null {
   try {
     if (typeof globalThis === 'undefined') return null;
+
     return globalThis.localStorage ?? null;
   } catch {
     return null;
@@ -49,7 +75,9 @@ function getDefaultStorage(): Storage | null {
 function readRawSettings(storage?: Pick<Storage, 'getItem'>): string | null {
   try {
     const store = storage ?? getDefaultStorage();
+
     if (!store) return null;
+
     return store.getItem(SETTINGS_STORAGE_KEY);
   } catch {
     return null;
@@ -59,40 +87,52 @@ function readRawSettings(storage?: Pick<Storage, 'getItem'>): string | null {
 export function loadSettings(storage?: Pick<Storage, 'getItem'>): Settings {
   const settings: Settings = { ...DEFAULT_SETTINGS };
   const raw = readRawSettings(storage);
+
   if (!raw) return settings;
 
-  let parsed: unknown;
+  let parsed: JsonValue;
+
   try {
     parsed = JSON.parse(raw);
   } catch {
     return settings;
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return settings;
-  const data: Record<string, unknown> = parsed as Record<string, unknown>;
 
-  if (typeof data.templateId === 'string' && data.templateId.trim().length > 0) {
+  if (!isJsonObject(parsed)) return settings;
+
+  const data = parsed;
+
+  if (isStringValue(data.templateId) && data.templateId.trim().length > 0) {
     settings.templateId = data.templateId;
   }
-  if (typeof data.overlayVisible === 'boolean') {
+
+  if (isBooleanValue(data.overlayVisible)) {
     settings.overlayVisible = data.overlayVisible;
   }
+
   const opacity = clampOpacity(data.opacity);
+
   if (opacity !== undefined) {
     settings.opacity = opacity;
   }
-  if (isOutputAspect(data.aspect)) {
+
+  if (isStringValue(data.aspect) && isOutputAspect(data.aspect)) {
     settings.aspect = data.aspect;
   }
-  if (typeof data.coachMode === 'boolean') {
+
+  if (isBooleanValue(data.coachMode)) {
     settings.coachMode = data.coachMode;
   }
-  if (typeof data.onboardingSeen === 'boolean') {
+
+  if (isBooleanValue(data.onboardingSeen)) {
     settings.onboardingSeen = data.onboardingSeen;
   }
-  if (typeof data.burnOverlay === 'boolean') {
+
+  if (isBooleanValue(data.burnOverlay)) {
     settings.burnOverlay = data.burnOverlay;
   }
-  if (typeof data.saveMirrored === 'boolean') {
+
+  if (isBooleanValue(data.saveMirrored)) {
     settings.saveMirrored = data.saveMirrored;
   }
 
@@ -102,8 +142,10 @@ export function loadSettings(storage?: Pick<Storage, 'getItem'>): Settings {
 export function saveSettings(settings: Settings, storage?: Pick<Storage, 'setItem'>): boolean {
   try {
     const store = storage ?? getDefaultStorage();
+
     if (!store) return false;
     store.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+
     return true;
   } catch {
     return false;
@@ -113,9 +155,11 @@ export function saveSettings(settings: Settings, storage?: Pick<Storage, 'setIte
 export function resetSettings(storage?: Pick<Storage, 'removeItem'>): Settings {
   try {
     const store = storage ?? getDefaultStorage();
+
     if (store) store.removeItem(SETTINGS_STORAGE_KEY);
   } catch {
     // Ignore storage failures; the caller still gets clean defaults.
   }
+
   return { ...DEFAULT_SETTINGS };
 }

@@ -23,13 +23,16 @@ import { blobToFile, canShareFile, shareFile } from '../../src/lib/share';
 
 globalThis.indexedDB = fakeIndexedDB;
 
-function createMemoryStorage(): {
+interface MemoryStorage {
   store: Map<string, string>;
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
   removeItem: (key: string) => void;
-} {
+}
+
+function createMemoryStorage(): MemoryStorage {
   const store = new Map<string, string>();
+
   return {
     store,
     getItem: (key) => store.get(key) ?? null,
@@ -59,6 +62,7 @@ describe('settings storage', () => {
 
   it('persists and restores settings through an injected storage', () => {
     const storage = createMemoryStorage();
+
     const settings: Settings = {
       templateId: 'golden-ratio',
       overlayVisible: false,
@@ -152,6 +156,7 @@ describe('settings storage', () => {
       storage.store.set(SETTINGS_STORAGE_KEY, JSON.stringify({ aspect }));
       expect(loadSettings(storage).aspect).toBe(aspect);
     }
+
     const invalid = createMemoryStorage();
     invalid.store.set(SETTINGS_STORAGE_KEY, JSON.stringify({ aspect: '2:1' }));
     expect(loadSettings(invalid).aspect).toBe('auto');
@@ -163,6 +168,7 @@ describe('settings storage', () => {
         throw new Error('security error');
       },
     };
+
     expect(loadSettings(throwing)).toEqual(DEFAULT_SETTINGS);
 
     const failingSet = {
@@ -170,6 +176,7 @@ describe('settings storage', () => {
         throw new DOMException('quota', 'QuotaExceededError');
       },
     };
+
     expect(saveSettings(DEFAULT_SETTINGS, failingSet)).toBe(false);
 
     const failingRemove = {
@@ -177,6 +184,7 @@ describe('settings storage', () => {
         throw new Error('nope');
       },
     };
+
     expect(resetSettings(failingRemove)).toEqual(DEFAULT_SETTINGS);
   });
 
@@ -211,7 +219,7 @@ describe('gallery storage', () => {
     const newest = await addGalleryPhoto(makePhoto(300, 'phi-grid'));
     const middle = await addGalleryPhoto(makePhoto(200, 'golden-triangle'));
 
-    expect(typeof oldest.id).toBe('string');
+    expect(oldest.id).toEqual(expect.any(String));
     expect(oldest.id.length).toBeGreaterThan(0);
     expect(oldest.id).not.toBe(newest.id);
     expect(newest.createdAt).toBe(300);
@@ -236,20 +244,23 @@ describe('gallery storage', () => {
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     });
 
-    const error = await addGalleryPhoto(makePhoto(500)).catch((caught: unknown) => caught);
+    const error = await addGalleryPhoto(makePhoto(500)).catch((caught: Error) => caught);
     expect(error).toBeInstanceOf(GalleryError);
-    const galleryError = error as GalleryError;
-    expect(galleryError.code).toBe('quota');
-    expect(galleryError.message.toLowerCase()).toMatch(/export|delete/);
+
+    if (!(error instanceof GalleryError)) throw new Error('Expected GalleryError');
+    expect(error.code).toBe('quota');
+    expect(error.message.toLowerCase()).toMatch(/export|delete/);
   });
 
   it('rejects with an unavailable GalleryError when indexedDB is missing', async () => {
     vi.stubGlobal('indexedDB', undefined);
     expect(isGalleryAvailable()).toBe(false);
 
-    const error = await listGalleryPhotos().catch((caught: unknown) => caught);
+    const error = await listGalleryPhotos().catch((caught: Error) => caught);
     expect(error).toBeInstanceOf(GalleryError);
-    expect((error as GalleryError).code).toBe('unavailable');
+
+    if (!(error instanceof GalleryError)) throw new Error('Expected GalleryError');
+    expect(error.code).toBe('unavailable');
   });
 
   it('detects quota errors from several error shapes', () => {
@@ -310,11 +321,11 @@ describe('share helpers', () => {
     vi.stubGlobal('navigator', {});
     expect(canShareFile(file)).toBe(false);
 
-    vi.stubGlobal('navigator', { share: vi.fn() });
+    vi.stubGlobal('navigator', { share: vi.fn<() => Promise<void>>() });
     expect(canShareFile(file)).toBe(false);
 
     vi.stubGlobal('navigator', {
-      share: vi.fn(),
+      share: vi.fn<() => Promise<void>>(),
       canShare: () => {
         throw new Error('not allowed');
       },
@@ -322,7 +333,7 @@ describe('share helpers', () => {
     expect(canShareFile(file)).toBe(false);
 
     vi.stubGlobal('navigator', {
-      share: vi.fn(),
+      share: vi.fn<() => Promise<void>>(),
       canShare: () => false,
     });
     expect(canShareFile(file)).toBe(false);
@@ -330,7 +341,7 @@ describe('share helpers', () => {
 
   it('shareFile returns shared on resolve', async () => {
     const file = blobToFile(new Blob(['x'], { type: 'image/jpeg' }));
-    const share = vi.fn().mockResolvedValue(undefined);
+    const share = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', {
       share,
       canShare: () => true,
@@ -343,7 +354,9 @@ describe('share helpers', () => {
   it('shareFile returns cancelled on AbortError', async () => {
     const file = blobToFile(new Blob(['x'], { type: 'image/jpeg' }));
     vi.stubGlobal('navigator', {
-      share: vi.fn().mockRejectedValue(new DOMException('Aborted', 'AbortError')),
+      share: vi
+        .fn<() => Promise<void>>()
+        .mockRejectedValue(new DOMException('Aborted', 'AbortError')),
       canShare: () => true,
     });
 
@@ -357,7 +370,7 @@ describe('share helpers', () => {
     await expect(shareFile(file)).resolves.toBe('unsupported');
 
     vi.stubGlobal('navigator', {
-      share: vi.fn().mockRejectedValue(new Error('share failed')),
+      share: vi.fn<() => Promise<void>>().mockRejectedValue(new Error('share failed')),
       canShare: () => true,
     });
     await expect(shareFile(file)).resolves.toBe('unsupported');

@@ -16,6 +16,8 @@ import {
   getExposureRange,
   getZoomRange,
   readSettings,
+  type ExtendedTrackCapabilities,
+  type ExtendedTrackSettings,
 } from '../../src/lib/camera/capabilities';
 import {
   attemptImageCapture,
@@ -31,49 +33,92 @@ import {
 } from '../../src/lib/camera/zoom';
 import { attemptTapToFocus, mapTapToTrack } from '../../src/lib/camera/focus';
 
+type GetUserMediaFunction = (constraints?: MediaStreamConstraints) => Promise<MediaStream>;
+
 function namedError(name: string): Error {
   const error = new Error(name);
   error.name = name;
+
   return error;
 }
 
-function makeTrack(
-  options: {
-    caps?: Record<string, unknown>;
-    settings?: Record<string, unknown>;
-    applyConstraints?: (constraints: MediaTrackConstraints) => Promise<void>;
-  } = {},
-): {
+interface MakeTrackOptions {
+  caps?: ExtendedTrackCapabilities;
+  getCapabilities?: () => ExtendedTrackCapabilities;
+  settings?: ExtendedTrackSettings;
+  getSettings?: () => ExtendedTrackSettings;
+  applyConstraints?: (constraints: MediaTrackConstraints) => Promise<void>;
+}
+
+type ApplyConstraintsFunction = (constraints: MediaTrackConstraints) => Promise<void>;
+
+interface MakeTrackResult {
   track: MediaStreamTrack;
-  applyConstraints: Mock;
-} {
-  const applyConstraints = vi.fn(
-    options.applyConstraints ?? (async (_constraints: MediaTrackConstraints) => undefined),
+  applyConstraints: Mock<ApplyConstraintsFunction>;
+}
+
+interface TrackFixture {
+  getCapabilities(): ExtendedTrackCapabilities;
+  getSettings(): ExtendedTrackSettings;
+  applyConstraints(constraints: MediaTrackConstraints): Promise<void>;
+}
+
+function makeTrack(options: MakeTrackOptions = {}): MakeTrackResult {
+  const applyConstraints = vi.fn<ApplyConstraintsFunction>(
+    options.applyConstraints ?? (async () => undefined),
   );
-  const fake = {
-    getCapabilities: () => options.caps ?? {},
-    getSettings: () => options.settings ?? {},
-    applyConstraints,
+
+  const fixture: TrackFixture = {
+    getCapabilities: options.getCapabilities ?? (() => options.caps ?? {}),
+    getSettings: options.getSettings ?? (() => options.settings ?? {}),
+    applyConstraints: (constraints) => applyConstraints(constraints),
   };
-  const track = fake as unknown as MediaStreamTrack;
+
+  // SAFETY: Camera helpers under test invoke only getCapabilities, getSettings and applyConstraints on this fixture.
+  const track = fixture as MediaStreamTrack;
+
   return { track, applyConstraints };
 }
 
-function installImageCapture(takePhoto: (...args: unknown[]) => Promise<unknown>): {
-  calls: unknown[][];
-} {
-  const calls: unknown[][] = [];
+interface StreamFixture {
+  readonly id?: string;
+  readonly getTracks?: () => ReadonlyArray<{ stop(): void }>;
+}
+
+function asMediaStream(fixture: StreamFixture): MediaStream {
+  // SAFETY: Tests use this fixture only for stream identity and track stop assertions.
+  return fixture as MediaStream;
+}
+
+type TakePhotoImplementation = (photoSettings?: PhotoSettings) => Promise<Blob>;
+
+interface ImageCaptureInstallation {
+  calls: PhotoSettings[][];
+}
+
+function installImageCapture(takePhoto: TakePhotoImplementation): ImageCaptureInstallation {
+  const calls: PhotoSettings[][] = [];
+
   class FakeImageCapture {
-    takePhoto(...args: unknown[]): Promise<unknown> {
-      calls.push(args);
-      return takePhoto(...args);
+    takePhoto(photoSettings?: PhotoSettings): Promise<Blob> {
+      if (photoSettings === undefined) {
+        calls.push([]);
+
+        return takePhoto();
+      }
+
+      calls.push([photoSettings]);
+
+      return takePhoto(photoSettings);
     }
   }
+
   Object.defineProperty(globalThis, 'ImageCapture', {
     value: FakeImageCapture,
     configurable: true,
     writable: true,
   });
+
   return { calls };
 }
 
@@ -107,9 +152,10 @@ describe('stream constraint fallback', () => {
   });
 
   it('tries all three constraint sets on OverconstrainedError and stops on success', async () => {
-    const stream = { id: 'mock-stream' } as unknown as MediaStream;
+    const stream = asMediaStream({ id: 'mock-stream' });
+
     const getUserMedia = vi
-      .fn()
+      .fn<GetUserMediaFunction>()
       .mockRejectedValueOnce(namedError('OverconstrainedError'))
       .mockRejectedValueOnce(namedError('OverconstrainedError'))
       .mockResolvedValueOnce(stream);
@@ -123,7 +169,10 @@ describe('stream constraint fallback', () => {
   });
 
   it('stops immediately on NotAllowedError and throws denied CameraError', async () => {
-    const getUserMedia = vi.fn().mockRejectedValue(namedError('NotAllowedError'));
+    const getUserMedia = vi
+      .fn<GetUserMediaFunction>()
+      .mockRejectedValue(namedError('NotAllowedError'));
+
     await expect(openCameraStream({ getUserMedia })).rejects.toMatchObject({
       name: 'CameraError',
       code: 'denied',
@@ -157,9 +206,10 @@ describe('stream constraint fallback', () => {
   });
 
   it('tries user-facing constraints and falls back to generic video on OverconstrainedError', async () => {
-    const stream = { id: 'front-stream' } as unknown as MediaStream;
+    const stream = asMediaStream({ id: 'front-stream' });
+
     const getUserMedia = vi
-      .fn()
+      .fn<GetUserMediaFunction>()
       .mockRejectedValueOnce(namedError('OverconstrainedError'))
       .mockRejectedValueOnce(namedError('OverconstrainedError'))
       .mockResolvedValueOnce(stream);
@@ -188,15 +238,20 @@ describe('stream constraint fallback', () => {
   });
 
   it('throws overconstrained when every fallback is overconstrained', async () => {
-    const getUserMedia = vi.fn().mockRejectedValue(namedError('OverconstrainedError'));
-    let caught: unknown;
+    const getUserMedia = vi
+      .fn<GetUserMediaFunction>()
+      .mockRejectedValue(namedError('OverconstrainedError'));
+
+    let caught: Error | null = null;
+
     try {
       await openCameraStream({ getUserMedia });
     } catch (error) {
-      caught = error;
+      caught = error instanceof Error ? error : null;
     }
+
     expect(caught).toBeInstanceOf(CameraError);
-    expect((caught as CameraError).code).toBe('overconstrained');
+    expect(caught).toMatchObject({ code: 'overconstrained' });
     expect(getUserMedia).toHaveBeenCalledTimes(3);
   });
 
@@ -213,11 +268,13 @@ describe('stream constraint fallback', () => {
   });
 
   it('stops all tracks in a stream', () => {
-    const stopA = vi.fn();
-    const stopB = vi.fn();
-    const stream = {
+    const stopA = vi.fn<() => void>();
+    const stopB = vi.fn<() => void>();
+
+    const stream = asMediaStream({
       getTracks: () => [{ stop: stopA }, { stop: stopB }],
-    } as unknown as MediaStream;
+    });
+
     stopStream(stream);
     expect(stopA).toHaveBeenCalledTimes(1);
     expect(stopB).toHaveBeenCalledTimes(1);
@@ -225,7 +282,7 @@ describe('stream constraint fallback', () => {
   });
 
   it('isStandalone handles missing browser globals', () => {
-    expect(typeof isStandalone()).toBe('boolean');
+    expect(isStandalone()).toBeTypeOf('boolean');
   });
 });
 
@@ -244,28 +301,24 @@ describe('capability derivation', () => {
 
   it('gates zoom, focus and exposure on usable capabilities', () => {
     const env = { hasImageCapture: false, hasWakeLock: false, canShare: false };
-    const caps = {
+
+    const caps: ExtendedTrackCapabilities = {
       zoom: { min: 1, max: 10, step: 0.1 },
       focusMode: ['single-shot'],
       exposureCompensation: { min: -2, max: 2, step: 0.5 },
-    } as unknown as Partial<MediaTrackCapabilities>;
+    };
+
     const derived = deriveCapabilities(caps, null, env);
     expect(derived.zoom).toBe(true);
     expect(derived.focus).toBe(true);
     expect(derived.exposure).toBe(true);
 
-    const badZoom = { zoom: { min: 2, max: 2 } } as unknown as Partial<MediaTrackCapabilities>;
-    expect(deriveCapabilities(badZoom, null, env).zoom).toBe(false);
-    const focusOnlyPoi = { pointsOfInterest: true } as unknown as Partial<MediaTrackCapabilities>;
-    expect(deriveCapabilities(focusOnlyPoi, null, env).focus).toBe(true);
-    const focusUnsupported = {
-      focusMode: ['manual'],
-    } as unknown as Partial<MediaTrackCapabilities>;
-    expect(deriveCapabilities(focusUnsupported, null, env).focus).toBe(false);
-    const badExposure = {
-      exposureCompensation: { min: 0, max: 0, step: 1 },
-    } as unknown as Partial<MediaTrackCapabilities>;
-    expect(deriveCapabilities(badExposure, null, env).exposure).toBe(false);
+    expect(deriveCapabilities({ zoom: { min: 2, max: 2 } }, null, env).zoom).toBe(false);
+    expect(deriveCapabilities({ pointsOfInterest: true }, null, env).focus).toBe(true);
+    expect(deriveCapabilities({ focusMode: ['manual'] }, null, env).focus).toBe(false);
+    expect(
+      deriveCapabilities({ exposureCompensation: { min: 0, max: 0, step: 1 } }, null, env).exposure,
+    ).toBe(false);
   });
 
   it('uses environment flags for imageCapture, wakeLock and share', () => {
@@ -280,9 +333,7 @@ describe('capability derivation', () => {
   it('returns null ranges when capabilities are absent or invalid', () => {
     expect(getZoomRange(null)).toBeNull();
     expect(getZoomRange({})).toBeNull();
-    expect(
-      getZoomRange({ zoom: { min: 1, max: 10 } } as unknown as Partial<MediaTrackCapabilities>),
-    ).toEqual({
+    expect(getZoomRange({ zoom: { min: 1, max: 10 } })).toEqual({
       min: 1,
       max: 10,
       step: 0.1,
@@ -292,7 +343,7 @@ describe('capability derivation', () => {
     expect(
       getExposureRange({
         exposureCompensation: { min: -2, max: 2, step: 0.5 },
-      } as unknown as Partial<MediaTrackCapabilities>),
+      }),
     ).toEqual({ min: -2, max: 2, step: 0.5 });
   });
 
@@ -314,6 +365,7 @@ describe('capability derivation', () => {
         throw namedError('OverconstrainedError');
       },
     });
+
     await expect(applyTorch(rejecting.track, true)).resolves.toBe(false);
   });
 
@@ -327,6 +379,7 @@ describe('capability derivation', () => {
         throw namedError('NotSupportedError');
       },
     });
+
     await expect(applyZoomConstraint(zoomReject.track, 2)).resolves.toBe(false);
 
     const exposureOk = makeTrack({ settings: { exposureCompensation: -1 } });
@@ -340,6 +393,7 @@ describe('capability derivation', () => {
         throw namedError('OverconstrainedError');
       },
     });
+
     await expect(applyExposure(exposureReject.track, -1)).resolves.toBe(false);
   });
 
@@ -347,18 +401,21 @@ describe('capability derivation', () => {
     const { track } = makeTrack({
       settings: { width: 1920, height: 1080, frameRate: 30, facingMode: 'environment' },
     });
+
     expect(readSettings(track)).toEqual({
       width: 1920,
       height: 1080,
       frameRate: 30,
       facingMode: 'environment',
     });
-    const broken = {
+
+    const broken = makeTrack({
       getSettings: () => {
         throw new Error('boom');
       },
-    } as unknown as MediaStreamTrack;
-    expect(readSettings(broken)).toEqual({});
+    });
+
+    expect(readSettings(broken.track)).toEqual({});
   });
 });
 
@@ -431,11 +488,11 @@ describe('capture helpers', () => {
     expect(result).toBe(photo);
     expect(calls[0]).toEqual([]);
 
-    const settings = { fillLightMode: 'flash' } as unknown as PhotoSettings;
+    const settings: PhotoSettings = { fillLightMode: 'flash' };
     const withSettings = await attemptImageCapture(track, settings);
     expect(withSettings).toBe(photo);
     expect(calls[1]).toEqual([settings]);
-    expect(typeof calls[1]?.[0]).not.toBe('string');
+    expect(calls[1]?.[0]).toBe(settings);
   });
 });
 
@@ -464,13 +521,13 @@ describe('tap to focus', () => {
       false,
     );
 
-    const throwingCaps = {
+    const throwingCaps = makeTrack({
       getCapabilities: () => {
         throw new Error('boom');
       },
-      applyConstraints: vi.fn(async () => undefined),
-    } as unknown as MediaStreamTrack;
-    await expect(attemptTapToFocus(throwingCaps, { x: 0.5, y: 0.5 })).resolves.toBe(false);
+    });
+
+    await expect(attemptTapToFocus(throwingCaps.track, { x: 0.5, y: 0.5 })).resolves.toBe(false);
   });
 
   it('applies focus constraint and returns true on resolve, false on reject', async () => {
@@ -494,6 +551,7 @@ describe('tap to focus', () => {
         throw namedError('OverconstrainedError');
       },
     });
+
     await expect(attemptTapToFocus(rejecting.track, { x: 0.5, y: 0.5 })).resolves.toBe(false);
   });
 });
@@ -527,6 +585,7 @@ describe('zoom helpers', () => {
       caps: { zoom: { min: 1, max: 5, step: 0.1 } },
       settings: { zoom: 5 },
     });
+
     await expect(applyNativeZoom(track, 99)).resolves.toBe(true);
     expect(applyConstraints).toHaveBeenCalledWith({ advanced: [{ zoom: 5 }] });
 

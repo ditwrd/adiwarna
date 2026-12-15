@@ -24,6 +24,7 @@
 
   function thumbnailSvg(template: (typeof groups)[number]['templates'][number]): string {
     const aspect = template.aspect !== 'any' ? template.aspect : '4:3';
+
     return renderOverlaySvg(template, { aspect, thumbnail: true, showSpots: true });
   }
 </script>

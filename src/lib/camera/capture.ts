@@ -1,6 +1,6 @@
 /** Photo capture: ImageCapture with canvas fallback, crop/zoom/mirror and optional overlay burn-in. */
 
-import { readSettings } from './capabilities';
+import { getImageCaptureConstructor, isCallable, readSettings } from './capabilities';
 
 export interface CaptureOptions {
   aspectRatio: number;
@@ -22,20 +22,29 @@ export interface CaptureResult {
 const DEFAULT_MAX_LONG_EDGE = 4096;
 const DEFAULT_JPEG_QUALITY = 0.92;
 
+export interface SourceRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
 export function computeSourceRect(
   srcW: number,
   srcH: number,
   targetAspect: number,
   digitalZoom = 1,
-): { sx: number; sy: number; sw: number; sh: number } {
+): SourceRect {
   if (!(srcW > 0) || !(srcH > 0)) {
     return { sx: 0, sy: 0, sw: 0, sh: 0 };
   }
+
   const aspect = targetAspect > 0 && Number.isFinite(targetAspect) ? targetAspect : srcW / srcH;
   const zoom = Number.isFinite(digitalZoom) && digitalZoom > 1 ? digitalZoom : 1;
 
   let baseW: number;
   let baseH: number;
+
   if (srcW / srcH > aspect) {
     baseH = srcH;
     baseW = srcH * aspect;
@@ -48,6 +57,7 @@ export function computeSourceRect(
   const sh = baseH / zoom;
   const sx = (srcW - sw) / 2;
   const sy = (srcH - sh) / 2;
+
   return { sx, sy, sw, sh };
 }
 
@@ -59,23 +69,29 @@ export function chooseCapturePath(opts: {
 }
 
 function isTakePhotoAvailable(): boolean {
-  if (typeof ImageCapture !== 'function') return false;
-  const proto: { takePhoto?: unknown } | undefined =
-    typeof ImageCapture.prototype === 'object' ? ImageCapture.prototype : undefined;
-  return !!proto && typeof proto.takePhoto === 'function';
+  const ImageCaptureCtor = getImageCaptureConstructor();
+
+  if (!ImageCaptureCtor) return false;
+
+  return isCallable(ImageCaptureCtor.prototype.takePhoto);
 }
 
 export async function attemptImageCapture(
   track: MediaStreamTrack,
   photoSettings?: PhotoSettings,
 ): Promise<Blob | null> {
-  if (typeof ImageCapture !== 'function' || !isTakePhotoAvailable()) return null;
+  const ImageCaptureCtor = getImageCaptureConstructor();
+
+  if (!ImageCaptureCtor || !isTakePhotoAvailable()) return null;
+
   try {
-    const capture = new ImageCapture(track);
+    const capture = new ImageCaptureCtor(track);
     const blob = photoSettings ? await capture.takePhoto(photoSettings) : await capture.takePhoto();
-    if (blob && typeof blob === 'object' && typeof blob.size === 'number') {
+
+    if (blob && Number.isFinite(blob.size)) {
       return blob;
     }
+
     return null;
   } catch {
     return null;
@@ -85,7 +101,7 @@ export async function attemptImageCapture(
 function renderCanvas(
   video: HTMLVideoElement,
   bitmap: ImageBitmap | null,
-  rect: { sx: number; sy: number; sw: number; sh: number },
+  rect: SourceRect,
   outW: number,
   outH: number,
   mirror: boolean,
@@ -94,6 +110,7 @@ function renderCanvas(
   canvas.width = outW;
   canvas.height = outH;
   const ctx = canvas.getContext('2d');
+
   if (!ctx) throw new Error('2D canvas is not available.');
 
   try {
@@ -101,6 +118,7 @@ function renderCanvas(
       ctx.translate(outW, 0);
       ctx.scale(-1, 1);
     }
+
     if (bitmap) {
       ctx.drawImage(bitmap, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, outW, outH);
     } else {
@@ -112,11 +130,13 @@ function renderCanvas(
       { cause: error },
     );
   }
+
   return canvas;
 }
 
 function canvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   const { promise, resolve, reject } = Promise.withResolvers<Blob>();
+
   try {
     canvas.toBlob(
       (blob) => {
@@ -129,6 +149,7 @@ function canvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob>
   } catch (error) {
     reject(error instanceof Error ? error : new Error('Could not encode the captured photo.'));
   }
+
   return promise;
 }
 
@@ -139,6 +160,7 @@ async function burnOverlay(
   height: number,
 ): Promise<void> {
   let url = '';
+
   try {
     const blob = new Blob([svg], { type: 'image/svg+xml' });
     url = URL.createObjectURL(blob);
@@ -151,6 +173,7 @@ async function burnOverlay(
     img.src = url;
     await promise;
     const ctx = canvas.getContext('2d');
+
     if (!ctx) throw new Error('2D canvas is not available.');
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -171,15 +194,16 @@ async function burnOverlay(
 
 function closeBitmap(bitmap: ImageBitmap | null): void {
   if (!bitmap) return;
+
   try {
-    if (typeof bitmap.close === 'function') bitmap.close();
+    bitmap.close();
   } catch {
     // Ignore bitmap close failures.
   }
 }
 
 function positiveOr(value: number | undefined, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+  return value !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 export async function captureFrame(
@@ -190,6 +214,7 @@ export async function captureFrame(
   const settings = track ? readSettings(track) : {};
   const srcW = video.videoWidth > 0 ? video.videoWidth : (settings.width ?? 0);
   const srcH = video.videoHeight > 0 ? video.videoHeight : (settings.height ?? 0);
+
   if (!(srcW > 0) || !(srcH > 0)) {
     throw new Error('Camera frame is not ready.');
   }
@@ -198,20 +223,24 @@ export async function captureFrame(
     Number.isFinite(options.aspectRatio) && options.aspectRatio > 0
       ? options.aspectRatio
       : srcW / srcH;
+
   const zoom =
     options.digitalZoom !== undefined &&
     Number.isFinite(options.digitalZoom) &&
     options.digitalZoom > 1
       ? options.digitalZoom
       : 1;
+
   const maxLongEdge = positiveOr(options.maxLongEdge, DEFAULT_MAX_LONG_EDGE);
+
   const quality =
-    typeof options.jpegQuality === 'number' &&
+    options.jpegQuality !== undefined &&
     Number.isFinite(options.jpegQuality) &&
     options.jpegQuality > 0 &&
     options.jpegQuality <= 1
       ? options.jpegQuality
       : DEFAULT_JPEG_QUALITY;
+
   const mirror = options.facingMode === 'user' && options.saveMirrored === true;
 
   const videoRect = computeSourceRect(srcW, srcH, targetAspect, zoom);
@@ -225,14 +254,16 @@ export async function captureFrame(
   if (
     track &&
     chooseCapturePath({
-      hasImageCapture: typeof ImageCapture === 'function',
+      hasImageCapture: getImageCaptureConstructor() !== null,
       takePhotoAvailable: isTakePhotoAvailable(),
     }) === 'image-capture'
   ) {
     const blob = await attemptImageCapture(track);
+
     if (blob) {
       try {
         bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+
         if (bitmap.width > 0 && bitmap.height > 0) {
           source = 'image-capture';
         } else {
@@ -247,6 +278,7 @@ export async function captureFrame(
 
   try {
     let canvas: HTMLCanvasElement | null = null;
+
     try {
       if (bitmap) {
         const bitmapRect = computeSourceRect(bitmap.width, bitmap.height, targetAspect, zoom);
@@ -259,6 +291,7 @@ export async function captureFrame(
         closeBitmap(bitmap);
         bitmap = null;
         source = 'canvas';
+
         try {
           canvas = renderCanvas(video, null, videoRect, outW, outH, mirror);
         } catch {
@@ -278,6 +311,7 @@ export async function captureFrame(
     }
 
     const blob = await canvasToJpeg(canvas, quality);
+
     return { blob, width: outW, height: outH, source };
   } finally {
     closeBitmap(bitmap);

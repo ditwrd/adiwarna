@@ -1,5 +1,12 @@
 /** Tap-to-focus coordinate mapping and best-effort focus constraint application. */
 
+import { probeTrackCapabilities, type ExtendedTrackCapabilities } from './capabilities';
+
+interface TapToFocusConstraintSet extends MediaTrackConstraintSet {
+  focusMode: string;
+  pointsOfInterest: Array<{ x: number; y: number }>;
+}
+
 export function mapTapToTrack(
   clientX: number,
   clientY: number,
@@ -8,6 +15,7 @@ export function mapTapToTrack(
 ): { x: number; y: number } | null {
   const { left, top, width, height } = videoRect;
   const { width: videoW, height: videoH } = videoSize;
+
   if (
     !(width > 0) ||
     !(height > 0) ||
@@ -38,18 +46,14 @@ export function mapTapToTrack(
 
   const x = (clientX - contentLeft) / contentW;
   const y = (clientY - contentTop) / contentH;
+
   return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
 }
 
-interface FocusCapabilities {
-  focusMode?: string[];
-  pointsOfInterest?: boolean;
-}
-
-function supportsTapToFocus(caps: FocusCapabilities | null): boolean {
-  if (!caps) return false;
+function supportsTapToFocus(caps: ExtendedTrackCapabilities): boolean {
   if (caps.pointsOfInterest === true) return true;
   const modes = caps.focusMode;
+
   return Array.isArray(modes) && (modes.includes('single-shot') || modes.includes('continuous'));
 }
 
@@ -57,14 +61,7 @@ export async function attemptTapToFocus(
   track: MediaStreamTrack,
   point: { x: number; y: number },
 ): Promise<boolean> {
-  let caps: FocusCapabilities | null = null;
-  try {
-    if (typeof track.getCapabilities !== 'function') return false;
-    const raw = track.getCapabilities();
-    caps = raw && typeof raw === 'object' ? (raw as FocusCapabilities) : null;
-  } catch {
-    return false;
-  }
+  const caps = probeTrackCapabilities(track);
 
   if (!supportsTapToFocus(caps)) return false;
 
@@ -72,16 +69,14 @@ export async function attemptTapToFocus(
   const y = Number.isFinite(point.y) ? Math.min(1, Math.max(0, point.y)) : 0.5;
 
   try {
-    const constraints: unknown = {
-      advanced: [
-        {
-          pointsOfInterest: [{ x, y }],
-          focusMode: 'single-shot',
-        },
-      ],
+    const constraint: TapToFocusConstraintSet = {
+      pointsOfInterest: [{ x, y }],
+      focusMode: 'single-shot',
     };
-    const typedConstraints = constraints as MediaTrackConstraints;
-    await track.applyConstraints(typedConstraints);
+
+    const constraints: MediaTrackConstraints = { advanced: [constraint] };
+    await track.applyConstraints(constraints);
+
     return true;
   } catch {
     return false;

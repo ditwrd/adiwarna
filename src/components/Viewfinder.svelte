@@ -73,6 +73,7 @@
   let reticleTimer: ReturnType<typeof setTimeout> | undefined;
 
   const tipText = $derived(resolveOverlay(activeTemplate, aspectString).tip);
+
   const overlaySvg = $derived(
     renderOverlaySvg(activeTemplate, {
       aspect: aspectString,
@@ -86,9 +87,11 @@
     const currentId = activeTemplate.id;
     const coach = coachMode;
     tipVisible = true;
+
     const timer = setTimeout(() => {
       if (activeTemplate.id === currentId && coachMode === coach) tipVisible = false;
     }, 6000);
+
     return () => clearTimeout(timer);
   });
 
@@ -96,6 +99,7 @@
     const ratio = aspectValue;
     const stage = stageEl;
     const frame = frameEl;
+
     if (!stage || !frame) return;
 
     frame.style.setProperty('--frame-aspect', String(ratio));
@@ -104,13 +108,16 @@
       const rect = stage.getBoundingClientRect();
       const maxW = rect.width;
       const maxH = rect.height;
+
       if (!(maxW > 0 && maxH > 0) || !(ratio > 0)) return;
       let width = maxW;
       let height = maxW / ratio;
+
       if (height > maxH) {
         height = maxH;
         width = maxH * ratio;
       }
+
       frame.style.setProperty('--frame-width', `${Math.floor(width)}px`);
       frame.style.setProperty('--frame-height', `${Math.floor(height)}px`);
     };
@@ -119,6 +126,7 @@
     const observer = new ResizeObserver(layout);
     observer.observe(stage);
     window.addEventListener('resize', layout);
+
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', layout);
@@ -127,12 +135,14 @@
 
   $effect(() => {
     const el = frameEl;
+
     if (!el) return;
     el.style.setProperty('--overlay-opacity', String(opacity));
   });
 
   $effect(() => {
     const video = videoEl;
+
     if (!video) return;
     video.muted = true;
     video.playsInline = true;
@@ -142,6 +152,7 @@
   $effect(() => {
     const el = reticleEl;
     const current = reticle;
+
     if (!el || !current) return;
     el.style.setProperty('--reticle-x', `${current.x}px`);
     el.style.setProperty('--reticle-y', `${current.y}px`);
@@ -165,20 +176,26 @@
     const samples = [...pointers.values()];
     const first = samples[0];
     const second = samples[1];
+
     if (!first || !second) return 0;
+
     return Math.hypot(first.x - second.x, first.y - second.y);
   }
 
   function handlePointerDown(event: PointerEvent) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+
     if (pointers.size >= 2 && !pointers.has(event.pointerId)) return;
     event.preventDefault();
+
     try {
       gestureEl?.setPointerCapture(event.pointerId);
     } catch {
       // Pointer capture can fail on some emulated touches; gestures still work within the element.
     }
+
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
     if (pointers.size === 1) {
       tapCandidate = {
         id: event.pointerId,
@@ -192,6 +209,7 @@
       tapCandidate = null;
       pinchActive = true;
       pinchStartDistance = pointerDistance();
+
       if (pinchStartDistance > 4) onPinchStart();
     }
   }
@@ -199,8 +217,10 @@
   function handlePointerMove(event: PointerEvent) {
     if (!pointers.has(event.pointerId)) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
     if (pinchActive) {
       const distance = pointerDistance();
+
       if (distance > 0 && pinchStartDistance > 0) {
         onPinch(distance / pinchStartDistance);
       }
@@ -210,43 +230,52 @@
   function handlePointerUp(event: PointerEvent) {
     if (!pointers.has(event.pointerId)) return;
     const candidate = tapCandidate;
+
     const wasTap =
       candidate !== null &&
       candidate.id === event.pointerId &&
       pointers.size === 1 &&
       Math.hypot(event.clientX - candidate.x, event.clientY - candidate.y) <= 12 &&
       performance.now() - candidate.time <= 650;
+
     pointers.delete(event.pointerId);
     const remainingPointers = pointers.size;
+
     try {
       gestureEl?.releasePointerCapture(event.pointerId);
     } catch {
       // Ignore release failures.
     }
+
     if (pinchActive && remainingPointers < 2) {
       pinchActive = false;
       pinchStartDistance = 0;
       onPinchEnd();
     }
+
     if (wasTap && remainingPointers === 0) {
       tapCandidate = null;
       void handleTap(event.clientX, event.clientY);
     }
+
     if (remainingPointers === 0) tapCandidate = null;
   }
 
   function handlePointerCancel(event: PointerEvent) {
     pointers.delete(event.pointerId);
+
     try {
       gestureEl?.releasePointerCapture(event.pointerId);
     } catch {
       // Ignore release failures.
     }
+
     if (pinchActive && pointers.size < 2) {
       pinchActive = false;
       pinchStartDistance = 0;
       onPinchEnd();
     }
+
     if (pointers.size === 0) tapCandidate = null;
   }
 
@@ -261,33 +290,41 @@
 
   async function handleTap(clientX: number, clientY: number) {
     const frame = frameEl;
+
     if (!frame) return;
     const rect = frame.getBoundingClientRect();
+
     const point = mapTapToTrack(clientX, clientY, rect, {
       width: videoWidth,
       height: videoHeight,
     });
+
     if (!point) return;
     const screenX = Math.min(rect.width, Math.max(0, clientX - rect.left));
     const screenY = Math.min(rect.height, Math.max(0, clientY - rect.top));
     let focused = false;
+
     try {
       focused = await onTapFocus(point);
     } catch {
       focused = false;
     }
+
     if (focused) showReticle(screenX, screenY);
   }
 
   function preventContextMenu(event: Event) {
     const target = event.target;
+
     if (!(target instanceof Element)) return;
+
     if (!target.closest('[data-testid="viewfinder"], [data-testid="shutter"]')) return;
     event.preventDefault();
   }
 
   onMount(() => {
     window.addEventListener('contextmenu', preventContextMenu);
+
     return () => window.removeEventListener('contextmenu', preventContextMenu);
   });
 </script>
