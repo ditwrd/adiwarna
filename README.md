@@ -198,9 +198,9 @@ These repository settings cannot be committed as files; enable them in GitHub af
 
 Notes:
 
-- Start on the `*.workers.dev` URL. A Workers custom domain requires an active Cloudflare zone for that domain and cannot attach to a hostname with an existing CNAME.
+- Production is served at `https://adiwarna.ditwrd.dev` via the `routes` entry (`pattern: "adiwarna.ditwrd.dev"`, `custom_domain: true`) in `wrangler.jsonc`. Custom domains require an active Cloudflare zone for `ditwrd.dev` and a hostname without an existing CNAME; Cloudflare creates the DNS record and certificate on deploy. The `*.workers.dev` URL stays available unless disabled separately.
 - If Workers Static Assets hits a blocker, Cloudflare Pages is a valid fallback with the same static output and `_headers` syntax: `wrangler pages deploy dist --project-name=adiwarna`.
-- After the first deploy, verify the live URL's headers with `curl -I` (CSP, Permissions-Policy, cache headers on `/sw.js` and `/assets/*`) and verify install/offline behavior on a real phone.
+- After a deploy, verify the live URL's headers with `curl -I https://adiwarna.ditwrd.dev` (CSP, Permissions-Policy, cache headers on `/sw.js` and `/assets/*`) and verify install/offline behavior on a real phone.
 
 ## Manual device smoke test checklist
 
