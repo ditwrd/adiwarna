@@ -249,11 +249,10 @@ a {
   padding: 8px 12px;
   border-radius: 999px;
   border: 1px solid var(--line);
-  background: rgba(11, 11, 13, 0.66);
+  background: rgba(11, 11, 13, 0.92);
   color: var(--paper);
   font-weight: 600;
   font-size: 0.86rem;
-  backdrop-filter: blur(8px);
 }
 
 .icon-button:hover {

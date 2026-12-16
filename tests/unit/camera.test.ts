@@ -131,21 +131,24 @@ describe('stream constraint fallback', () => {
     expect(CONSTRAINT_FALLBACKS).toHaveLength(3);
     const serialized = JSON.stringify(CONSTRAINT_FALLBACKS);
     expect(serialized).not.toContain('exact');
+    expect(serialized).not.toContain('3840');
+    expect(serialized).not.toContain('2160');
     expect(CONSTRAINT_FALLBACKS[0]).toEqual({
       audio: false,
       video: {
         facingMode: { ideal: 'environment' },
-        width: { ideal: 3840 },
-        height: { ideal: 2160 },
-        frameRate: { ideal: 30, max: 60 },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 60, max: 60 },
       },
     });
     expect(CONSTRAINT_FALLBACKS[1]).toEqual({
       audio: false,
       video: {
         facingMode: { ideal: 'environment' },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
       },
     });
     expect(CONSTRAINT_FALLBACKS[2]).toEqual({ audio: false, video: true });
@@ -183,22 +186,26 @@ describe('stream constraint fallback', () => {
   it('builds user-facing fallbacks with ideal user facingMode and generic final step', () => {
     const fallbacks = buildConstraintFallbacks('user');
     expect(fallbacks).toHaveLength(3);
-    expect(JSON.stringify(fallbacks)).not.toContain('exact');
+    const serialized = JSON.stringify(fallbacks);
+    expect(serialized).not.toContain('exact');
+    expect(serialized).not.toContain('3840');
+    expect(serialized).not.toContain('2160');
     expect(fallbacks[0]).toEqual({
       audio: false,
       video: {
         facingMode: { ideal: 'user' },
-        width: { ideal: 3840 },
-        height: { ideal: 2160 },
-        frameRate: { ideal: 30, max: 60 },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 60, max: 60 },
       },
     });
     expect(fallbacks[1]).toEqual({
       audio: false,
       video: {
         facingMode: { ideal: 'user' },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
       },
     });
     expect(fallbacks[2]).toEqual({ audio: false, video: true });
@@ -221,17 +228,18 @@ describe('stream constraint fallback', () => {
       audio: false,
       video: {
         facingMode: { ideal: 'user' },
-        width: { ideal: 3840 },
-        height: { ideal: 2160 },
-        frameRate: { ideal: 30, max: 60 },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 60, max: 60 },
       },
     });
     expect(getUserMedia).toHaveBeenNthCalledWith(2, {
       audio: false,
       video: {
         facingMode: { ideal: 'user' },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
       },
     });
     expect(getUserMedia).toHaveBeenNthCalledWith(3, { audio: false, video: true });
