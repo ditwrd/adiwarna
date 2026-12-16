@@ -370,6 +370,7 @@
         bind:this={videoEl}
         class="video"
         class:mirrored={facingMode === 'user'}
+        class:zoomed={usingDigitalZoom && digitalZoom !== 1}
         data-testid="viewfinder-video"
         playsinline
         muted
@@ -534,10 +535,17 @@
     object-fit: cover;
     background: #000;
     transform-origin: center center;
+  }
+
+  .video.zoomed {
     transform: scale(var(--digital-zoom, 1));
   }
 
   .video.mirrored {
+    transform: scaleX(-1);
+  }
+
+  .video.mirrored.zoomed {
     transform: scaleX(-1) scale(var(--digital-zoom, 1));
   }
 
@@ -607,11 +615,7 @@
     max-height: 9em;
     opacity: 1;
     overflow: hidden;
-    transition:
-      opacity 300ms ease,
-      max-height 300ms ease,
-      padding 300ms ease,
-      border-width 300ms ease;
+    transition: opacity 180ms ease;
   }
 
   .tip-card.tip-hidden {
