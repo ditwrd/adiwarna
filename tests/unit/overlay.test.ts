@@ -92,8 +92,8 @@ function assertLayerInBounds(layer: Layer): void {
 }
 
 describe('template schema', () => {
-  it('accepts all 21 templates', () => {
-    expect(templates.length).toBe(21);
+  it('accepts all 36 templates', () => {
+    expect(templates.length).toBe(36);
 
     for (const template of templates) {
       const result = validateTemplate(template);

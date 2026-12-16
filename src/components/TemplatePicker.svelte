@@ -18,6 +18,7 @@
     classic: 'Classic',
     modern: 'Modern',
     fun: 'Fun',
+    people: 'People',
   };
 
   let category = $state<TemplateCategory>(untrack(() => activeTemplate.category));
@@ -154,8 +155,8 @@
 
   .category-tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
     background: var(--bg-elev-2);
     border: 1px solid var(--line);
     border-radius: 999px;
@@ -164,12 +165,13 @@
 
   .category-tab {
     min-height: 44px;
+    padding: 0 4px;
     border-radius: 999px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
     font-weight: 700;
-    font-size: 0.92rem;
+    font-size: 0.84rem;
   }
 
   .category-tab.active {

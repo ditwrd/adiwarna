@@ -25,7 +25,7 @@ const validateStoredSettings = ajv.compile<StoredSettingsSnapshot>({
 
 type CapabilityRange = NonNullable<ExtendedTrackCapabilities['zoom']>;
 
-type TemplateCategory = 'classic' | 'modern' | 'fun';
+type TemplateCategory = 'classic' | 'modern' | 'fun' | 'people';
 
 interface TemplateInfo {
   id: string;
@@ -165,6 +165,96 @@ const TEMPLATES: readonly TemplateInfo[] = [
     name: 'Group Photo Head Arc',
     category: 'fun',
     tip: 'Put every pair of eyes on the same shallow arc near the upper third, keep heads clear of the top edge, and keep bodies inside the bottom margin.',
+  },
+  {
+    id: 'portrait-eye-level',
+    name: 'Eye-Level Headshot',
+    category: 'people',
+    tip: 'Raise the phone to her eye level and step back. Put her eyes on the upper third line, leave a small gap above her hair, and crop at mid-chest — never through her neck or chin.',
+  },
+  {
+    id: 'portrait-lead-room',
+    name: 'Look Room (Lead Room)',
+    category: 'people',
+    tip: 'For a three-quarter or profile view, put her face on the left third and leave the right side open in the direction she is looking. Mirror it if she looks left, and keep more space in front of her nose than behind her head.',
+  },
+  {
+    id: 'portrait-three-quarter',
+    name: '3/4 Turn & Jawline',
+    category: 'people',
+    tip: 'Turn her body 30–45° away from the camera, then bring her face back toward you so both eyes show. Ask her to ease her forehead forward and lower her chin a touch — never tilt her chin up.',
+  },
+  {
+    id: 'portrait-hands-purpose',
+    name: 'Hands With Purpose',
+    category: 'people',
+    tip: 'Give her hands a job: light fingertips at her hair or collarbone, one hand on her hip, or a thumb in a pocket. Keep the elbow slightly out, show the side of the hand, and never press a palm into her cheek.',
+  },
+  {
+    id: 'portrait-weight-shift',
+    name: 'Weight Shift S-Curve',
+    category: 'people',
+    tip: 'For a full-body pose, put her weight on her back leg, soften her front knee, and shift one hip slightly out. Angle her shoulders a little and leave a small gap above her hair and below her shoes.',
+  },
+  {
+    id: 'portrait-wall-lean',
+    name: 'Wall Lean',
+    category: 'people',
+    tip: 'Lean her back or one shoulder lightly against a wall or railing, shift her weight onto one leg, and give one hand a job — pocket, behind her back, or on her hip. Keep a little space between her body and the wall.',
+  },
+  {
+    id: 'portrait-seated-lean',
+    name: 'Seated Edge Lean',
+    category: 'people',
+    tip: 'Sit her near the front edge of the seat, lean her chest slightly toward you from the waist, and rest her hands or elbows on her knees or lap. Angle her legs to one side instead of pointing them straight at the lens.',
+  },
+  {
+    id: 'portrait-look-back',
+    name: 'Look Back Over Shoulder',
+    category: 'people',
+    tip: 'Stand her side-on or slightly away, keep her spine tall, and have her turn her head back over the leading shoulder toward you. Keep her hands loose or one in a pocket, and watch for neck creases.',
+  },
+  {
+    id: 'portrait-walk-toward',
+    name: 'Walking Candid',
+    category: 'people',
+    tip: 'Ask her to walk slowly toward you while doing something natural — fixing her hair, holding a jacket, or swinging her arms. Shoot several frames mid-stride with her whole body inside the frame.',
+  },
+  {
+    id: 'portrait-window-light',
+    name: 'Window Light at 45°',
+    category: 'people',
+    tip: 'Put her about a metre from a large window at 45° to one side and turn her nose slightly toward the light. Keep her body toward the camera, soften the light with a sheer curtain, and bounce light onto the dark cheek with a white wall.',
+  },
+  {
+    id: 'portrait-golden-backlight',
+    name: 'Golden Hour Backlight',
+    category: 'people',
+    tip: 'Put the low golden-hour sun behind her or just behind one shoulder, not behind you. Tap her face and lower exposure until skin keeps detail, and turn her toward a bright wall or open sky if her face goes too dark.',
+  },
+  {
+    id: 'portrait-clean-halo',
+    name: 'Clean Background Halo',
+    category: 'people',
+    tip: 'Step her forward away from the background and check what sits behind her head and shoulders. Keep that halo plain and contrasting — shift your angle if a pole, bright patch, or strong line touches her outline.',
+  },
+  {
+    id: 'portrait-step-back-zoom',
+    name: 'Step Back & Zoom (2×–3×)',
+    category: 'people',
+    tip: 'Back up and use 2× or 3× instead of leaning in at 0.5× or 1×. Aim for her head and hair to fill about a third to half of the frame height, keep both eyes sharp, and leave a little space around her hair.',
+  },
+  {
+    id: 'portrait-joint-safe-crop',
+    name: 'Joint-Safe Crop',
+    category: 'people',
+    tip: 'Crop between joints, never through them: stop at mid-chest, waist, or mid-thigh. Keep her chin, ears, and whole hands in frame, and watch wrists, elbows, knees, and ankles at the edges.',
+  },
+  {
+    id: 'portrait-midday-shade',
+    name: 'Midday Open Shade',
+    category: 'people',
+    tip: 'At midday, move her just inside the edge of open shade with no leaf shadows on her face, then turn her to face the bright open side. Turn off nearby room lights so mixed color casts do not land on her skin.',
   },
 ];
 
@@ -548,7 +638,7 @@ test.describe('Adiwarna camera flow', () => {
     await expect(shutter).toBeVisible();
   });
 
-  test('all 21 templates are selectable with overlay, chip, and tip updates', async ({ page }) => {
+  test('all 36 templates are selectable with overlay, chip, and tip updates', async ({ page }) => {
     test.setTimeout(120_000);
     await startCamera(page);
 

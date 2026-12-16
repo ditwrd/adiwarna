@@ -14,6 +14,7 @@
     classic: 'Classic photography theory',
     modern: 'Modern social formats',
     fun: 'Fun and scenario guides',
+    people: 'People and portrait guides',
   };
 
   const groups = TEMPLATE_CATEGORIES.map((category) => ({

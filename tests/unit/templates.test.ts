@@ -26,13 +26,28 @@ const EXPECTED_IDS: Array<[string, TemplateCategory]> = [
   ['sunset-split', 'fun'],
   ['food-45-plate', 'fun'],
   ['group-head-arc', 'fun'],
+  ['portrait-eye-level', 'people'],
+  ['portrait-lead-room', 'people'],
+  ['portrait-three-quarter', 'people'],
+  ['portrait-hands-purpose', 'people'],
+  ['portrait-weight-shift', 'people'],
+  ['portrait-wall-lean', 'people'],
+  ['portrait-seated-lean', 'people'],
+  ['portrait-look-back', 'people'],
+  ['portrait-walk-toward', 'people'],
+  ['portrait-window-light', 'people'],
+  ['portrait-golden-backlight', 'people'],
+  ['portrait-clean-halo', 'people'],
+  ['portrait-step-back-zoom', 'people'],
+  ['portrait-joint-safe-crop', 'people'],
+  ['portrait-midday-shade', 'people'],
 ];
 
 describe('template catalog', () => {
-  it('contains exactly 21 unique templates', () => {
-    expect(templates.length).toBe(21);
+  it('contains exactly 36 unique templates', () => {
+    expect(templates.length).toBe(36);
     const ids = templates.map((template) => template.id);
-    expect(new Set(ids).size).toBe(21);
+    expect(new Set(ids).size).toBe(36);
   });
 
   it('contains every expected id in the right category', () => {
@@ -51,6 +66,7 @@ describe('template catalog', () => {
     expect(getTemplatesByCategory('classic').length).toBe(13);
     expect(getTemplatesByCategory('modern').length).toBe(4);
     expect(getTemplatesByCategory('fun').length).toBe(4);
+    expect(getTemplatesByCategory('people').length).toBe(15);
   });
 
   it('gives every template non-empty copy, layers, spots, and a short tip', () => {
