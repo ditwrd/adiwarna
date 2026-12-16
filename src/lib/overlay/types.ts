@@ -1,6 +1,6 @@
 /** Shared data model for composition overlay templates. */
 
-export const TEMPLATE_CATEGORIES = ['classic', 'modern', 'fun'] as const;
+export const TEMPLATE_CATEGORIES = ['classic', 'modern', 'fun', 'people'] as const;
 
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 

@@ -85,6 +85,21 @@ const TEMPLATE_IDS = [
   'sunset-split',
   'food-45-plate',
   'group-head-arc',
+  'portrait-eye-level',
+  'portrait-lead-room',
+  'portrait-three-quarter',
+  'portrait-hands-purpose',
+  'portrait-weight-shift',
+  'portrait-wall-lean',
+  'portrait-seated-lean',
+  'portrait-look-back',
+  'portrait-walk-toward',
+  'portrait-window-light',
+  'portrait-golden-backlight',
+  'portrait-clean-halo',
+  'portrait-step-back-zoom',
+  'portrait-joint-safe-crop',
+  'portrait-midday-shade',
 ] as const;
 
 async function exists(filePath: string): Promise<boolean> {
@@ -470,6 +485,8 @@ test.describe('Adiwarna PWA artifacts and offline behavior', () => {
       await expect(page.getByTestId('template-card-reels-safe-frame')).toBeVisible();
       await page.getByTestId('template-tab-fun').click();
       await expect(page.getByTestId('template-card-pet-eye-level')).toBeVisible();
+      await page.getByTestId('template-tab-people').click();
+      await expect(page.getByTestId('template-card-portrait-eye-level')).toBeVisible();
       await page.getByTestId('template-tab-classic').click();
       await page.getByTestId('template-card-rule-of-thirds').click();
       await expect(

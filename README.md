@@ -8,7 +8,7 @@ The product loop is:
 
 1. Open the app and explicitly choose **Allow camera** (camera permission is never assumed to persist, especially in installed iOS web apps).
 2. Frame the shot with the live, aspect-correct viewfinder and a composition guide overlaid.
-3. Pick a template from the **Classic / Modern / Fun** picker, or read its tip and designated subject spots.
+3. Pick a template from the **Classic / Modern / Fun / People** picker, or read its tip and designated subject spots.
 4. Optionally use device-supported controls such as torch, zoom, tap-to-focus, or exposure compensation, and configure overlay opacity, aspect ratio, and overlay burn-in.
 5. Tap the shutter to open a local preview, then save the JPEG or share it through the Web Share API where the browser supports file sharing.
 6. Retake, switch guides, or continue shooting — offline after the first installed load.
@@ -18,7 +18,7 @@ There is no application server and no upload path. Everything after the static a
 ## Features
 
 - **Live composition viewfinder** with aspect-correct overlays and a shared coordinate system for guides, preview, and the saved crop.
-- **21 composition templates** in three categories, each with a short description, a one-line tip, and designated spots rendered from one template definition.
+- **36 composition templates** in four categories, each with a short description, a one-line tip, and designated spots rendered from one template definition.
 - **Aspect-aware guides** with selectable output aspects (`auto`, `1:1`, `4:5`, `3:4`, `4:3`, `16:9`, `9:16`); capture crops to the selected aspect so the saved photo matches the overlay.
 - **Clean captures by default**, with an opt-in toggle to burn the overlay into the photo; the clean default is a JPEG with EXIF metadata stripped by canvas re-encoding.
 - **Feature-gated camera controls**: torch, native or digital zoom, tap-to-focus attempts, and exposure compensation appear only when probed capabilities support them. Unsupported controls are omitted rather than shown as dead buttons.
@@ -147,6 +147,24 @@ Templates are static TypeScript data validated against a JSON Schema at test tim
 - **Food 45° Plate** — centered plate ring, 45° diagonal guide, and edge clearance marks. Shoot from 45° above with some table showing.
 - **Group Photo Head Arc** — shallow head arc around v ≈ 0.32 with 3/5/7 head circles, an eye-line guide, and bottom body margin.
 
+### People / portrait
+
+- **Eye-Level Headshot** — eye-line, head oval, and shoulder-crop guide for a head-and-shoulders portrait. Raise the phone to eye level, put the eyes on the upper third, leave a small gap above the hair, and crop at mid-chest — never through the neck or chin.
+- **Look Room (Lead Room)** — face on one third with open space in the direction of the gaze. For a three-quarter or profile view, put the face on the left third, mirror it for the look direction, and keep more space in front of the nose than behind the head.
+- **3/4 Turn & Jawline** — angled shoulder line and face guide for a 3/4 body turn with a relaxed jawline. Turn the body 30–45° away, bring the face back toward the camera so both eyes show, and lower the chin slightly — never tilt it up.
+- **Hands With Purpose** — hand-target spots and an elbow-out line for relaxed hand placement. Give the hands a job at the hair, collarbone, hip, or pocket, keep the elbow slightly out, show the side of the hand, and never press a palm into the cheek.
+- **Weight Shift S-Curve** — full-body guide for shifting weight onto one leg, offsetting the hips, and relaxing the front knee. Put weight on the back leg, soften the front knee, shift one hip out, angle the shoulders, and leave space above the hair and below the shoes.
+- **Wall Lean** — wall or railing line as support for a relaxed lean with one leg taking the weight. Lean the back or one shoulder lightly against the wall, give one hand a job, and keep a little space between the body and the wall.
+- **Seated Edge Lean** — seated guide for the front edge of a chair, a slight forward lean, and legs angled to one side. Sit near the front edge, lean the chest slightly forward from the waist, rest hands or elbows on the knees or lap, and angle the legs to one side.
+- **Look Back Over Shoulder** — over-the-shoulder pose with a tall spine line, leading-shoulder cue, and waist-up crop. Keep the spine tall, turn the head back over the leading shoulder, keep the hands loose, and watch for neck creases.
+- **Walking Candid** — mid-stride guide with foot placement, natural arm swing, and full-body margins. Walk slowly toward the camera doing something natural, shooting mid-stride with the whole body inside the frame.
+- **Window Light at 45°** — 45° side-light guide with a face turned toward the window and a fill hint on the shadow side. Put the subject about a metre from a large window at 45°, turn the nose slightly toward the light, soften with a sheer curtain, and bounce light with a white wall.
+- **Golden Hour Backlight** — low sun behind the subject, a rim-light arc, and a face-exposure target. Put the low golden-hour sun behind her or one shoulder, tap the face and lower exposure until skin keeps detail, and turn toward a bright wall or open sky if the face goes too dark.
+- **Clean Background Halo** — clean halo around the head and shoulders with a separation cue. Step forward from the background and keep what sits behind the head plain and contrasting — shift the angle if a pole, bright patch, or strong line touches the outline.
+- **Step Back & Zoom (2×–3×)** — phone-portrait framing for stepping back with 2×–3× zoom and flattering head proportions. Back up and zoom instead of leaning in at 0.5× or 1×; aim for the head and hair to fill about a third to half of the frame height, keep both eyes sharp, and leave a little space around the hair.
+- **Joint-Safe Crop** — safe crop lines and joint-warning marks for waist-up, mid-thigh, and full-body portrait crops. Crop between joints at mid-chest, waist, or mid-thigh; keep the chin, ears, and whole hands in frame, and watch wrists, elbows, knees, and ankles at the edges.
+- **Midday Open Shade** — open-shade edge, bright-side target, and face guide to avoid harsh overhead light. At midday, move just inside the edge of open shade with no leaf shadows on the face, turn her toward the bright open side, and turn off nearby room lights.
+
 ### Aspect-aware geometry
 
 Golden triangle and golden spiral layers are computed from the effective output aspect ratio `a = W/H`, not hand-authored per ratio:
@@ -158,10 +176,10 @@ Other templates use normalized coordinates and optional aspect variants. Changin
 
 ## Testing gates
 
-1. **Unit tests (Vitest)**: template schema validation for all 21 templates (unique ids, categories, required fields), geometry checks (thirds, phi, golden triangle feet, spiral eye), SVG renderer structure and aspect variants, capability-gating and capture fallback logic, and settings/gallery storage helpers.
+1. **Unit tests (Vitest)**: template schema validation for all 36 templates (unique ids, categories, required fields), geometry checks (thirds, phi, golden triangle feet, spiral eye), SVG renderer structure and aspect variants, capability-gating and capture fallback logic, and settings/gallery storage helpers.
 2. **E2E tests (Playwright Chromium, fake camera)**:
    - Chromium is launched with `--use-fake-device-for-media-stream`, `--use-fake-ui-for-media-stream`, and `--use-file-for-fake-video-capture=tests/fixtures/camera.y4m`.
-   - The camera spec covers camera start, overlay structure and toggle, all 21 templates, 3:4 crop and burned-guide pixel mapping, opacity persistence, capture preview/download/retake, unsupported control gating, text guide, practice photo, help, and keyboard accessibility.
+   - The camera spec covers camera start, overlay structure and toggle, all 36 templates, 3:4 crop and burned-guide pixel mapping, opacity persistence, capture preview/download/retake, unsupported control gating, text guide, practice photo, help, and keyboard accessibility.
    - The offline/PWA spec verifies built artifacts, manifest icons, precache completeness, no automatic `skipWaiting`/`clientsClaim`, bundled template ids, network guard, offline reload + capture, and no auto-reload/update banner on fresh load.
    - The headers spec serves `dist/` with parsed `public/_headers` rules and checks CSP, Permissions-Policy, HSTS, framing/opener/resource policies, `no-cache` for `/`/`/index.html`/`/sw.js`, and immutable caching for `/assets/*`.
    - **What the fake camera cannot cover**: real hardware capture quality, actual device resolution, torch/flash hardware, native zoom/focus/exposure behavior, lens switching, orientation changes on devices, iOS permission prompts and standalone storage isolation, platform share sheets, real Web Share support, or installed-PWA behavior on Android/iOS. Those require the manual device checklist below.
